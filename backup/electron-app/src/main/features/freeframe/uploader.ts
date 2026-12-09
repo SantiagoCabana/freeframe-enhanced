@@ -1,0 +1,566 @@
+'use strict';
+
+/**
+ * Subida de una carpeta HLS completa a FreeFrame.
+ *
+ * Un video de una hora en cuatro calidades pasa los dos mil archivos, asi que
+ * el diseno gira alrededor de eso:
+ *
+ * - Las URLs se firman por lotes (una peticion cada 500 archivos) en vez de
+ *   una por archivo.
+ * - Los PUT van con concurrencia limitada: demasiados en paralelo saturan la
+ *   conexion domestica y empiezan a fallar por timeout.
+ * - Cada archivo reintenta con espera creciente, porque en una tanda tan
+ *   larga un error de red aislado es esperable, no excepcional.
+ * - `master.m3u8` se sube ULTIMO a proposito: el servidor lo usa como senal
+ *   de que el resto ya esta arriba, y ademas evita que un reproductor lea un
+ *   manifiesto cuyos segmentos todavia no existen.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const api = require('./api');
+
+interface UploadFile {
+  path: string;
+  fullPath: string;
+  sizeBytes: number;
+}
+
+interface UploadTarget {
+  path: string;
+  url: string;
+  contentType: string;
+  cacheControl: string | null;
+}
+
+interface UploadControl {
+  cancelled: boolean;
+  paused?: boolean;
+  signal?: AbortSignal;
+  abort?: () => void;
+}
+
+interface RenditionMetadata {
+  name: string;
+  width: number;
+  height: number;
+}
+
+interface UploadMetadata {
+  title: string;
+  originalFilename?: string | null;
+  durationSec?: number | null;
+  width?: number | null;
+  height?: number | null;
+  fps?: number | null;
+  renditions?: RenditionMetadata[];
+}
+
+interface UploadProgress {
+  phase: 'preparing' | 'uploading' | 'finishing' | 'done';
+  totalFiles: number;
+  totalBytes: number;
+  uploadedFiles: number;
+  uploadedBytes: number;
+  percent?: number;
+}
+
+interface UploadParams {
+  outputDir: string;
+  metadata: UploadMetadata;
+  projectId: string;
+  folderId?: string | null;
+  assetId?: string | null;
+  /**
+   * Version abierta de un intento anterior. Si sigue viva, la subida continua
+   * sobre ella y salta los archivos que el bucket ya tiene; si el servidor la
+   * rechaza, se abre una version nueva sin fallar.
+   */
+  resumeVersionId?: string | null;
+  onProgress?: (progress: UploadProgress) => void;
+  control?: UploadControl;
+  /**
+   * Avisa del asset reservado en cuanto existe, antes de subir un solo byte.
+   * Quien encola lo guarda para que un reintento reuse ese asset en vez de
+   * crear otro: sin esto, pausar y reanudar publicaba el video dos veces.
+   */
+  onReserved?: (assetId: string) => void;
+  /**
+   * Avisa de la version abierta en cuanto existe. Quien encola la guarda para
+   * que un reintento la retome: sin esto, cada intento abriria una version
+   * nueva y los segmentos del intento anterior quedarian inalcanzables.
+   */
+  onVersionOpen?: (versionId: string) => void;
+}
+
+interface UploadResult {
+  assetId: string;
+  versionId: string;
+  status: string;
+  s3Prefix: string;
+  totalFiles: number;
+  totalBytes: number;
+}
+
+/**
+ * Lo que la subida necesita saber de la version destino, venga de abrir una
+ * nueva o de retomar la de un intento anterior.
+ */
+interface IngestHandle {
+  assetId: string;
+  versionId: string;
+  s3Prefix: string;
+}
+
+// Ajustado a una conexion domestica: mas hilos no suben el caudal total y si
+// aumentan los timeouts.
+const CONCURRENCY = 6;
+
+// El endpoint acepta hasta 500 por lote.
+const PRESIGN_BATCH_SIZE = 400;
+
+/**
+ * Reintentos por archivo.
+ *
+ * Eran 3 con espera lineal de 800 ms: toda la insistencia duraba 2,4 segundos.
+ * R2 devuelve 500 `InternalError` de vez en cuando y ese hipo dura mas que eso,
+ * asi que una subida de miles de segmentos se caia entera por uno solo. Con
+ * retroceso exponencial estos 6 intentos insisten durante unos 25 segundos.
+ */
+const MAX_ATTEMPTS = 6;
+const RETRY_BASE_MS = 800;
+const RETRY_MAX_MS = 10_000;
+
+/**
+ * Respuestas que merecen otro intento.
+ *
+ * 408/429 y la familia 5xx son transitorias: el objeto no esta, pero lo estara
+ * si se vuelve a pedir. En cambio 403 (firma vencida o mal formada) y 404
+ * (ruta inexistente) no cambian por insistir, y reintentarlas solo alarga el
+ * fallo. 401 tampoco: la credencial no se arregla sola.
+ */
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 507, 509]);
+
+// Un segmento pesa cerca de un megabyte; este techo deja margen de sobra y
+// corta cualquier archivo anomalo antes de intentar subirlo.
+const MAX_FILE_BYTES = 512 * 1024 * 1024;
+
+const UPLOADABLE_EXT = new Set(['.m3u8', '.ts', '.jpg']);
+const MASTER_NAME = 'master.m3u8';
+
+/** Lista recursiva de archivos subibles, con ruta relativa en formato POSIX. */
+function collectFiles(rootDir: string): UploadFile[] {
+  const out: UploadFile[] = [];
+
+  const walk = (dir: string, prefix: string): void => {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+
+      if (entry.isDirectory()) {
+        walk(full, relative);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+
+      const ext = path.extname(entry.name).toLowerCase();
+      if (!UPLOADABLE_EXT.has(ext)) continue;
+
+      const size = fs.statSync(full).size;
+      if (size > MAX_FILE_BYTES) {
+        throw new Error(`El archivo ${relative} supera el tamano permitido.`);
+      }
+
+      out.push({ path: relative, fullPath: full, sizeBytes: size });
+    }
+  };
+
+  walk(rootDir, '');
+  return out;
+}
+
+/**
+ * Ordena dejando el master al final.
+ * El resto va como venga: el orden entre segmentos no importa.
+ */
+function orderForUpload(files: UploadFile[]): UploadFile[] {
+  const rest: UploadFile[] = [];
+  const master: UploadFile[] = [];
+  for (const file of files) {
+    if (file.path === MASTER_NAME) master.push(file);
+    else rest.push(file);
+  }
+  return [...rest, ...master];
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Punto de control antes de cada PUT.
+ *
+ * Pausar ya NO espera dentro de la subida: corta el intento y devuelve el
+ * control a la cola, que sigue con el siguiente trabajo. La espera activa que
+ * habia aqui dejaba el bucle de la cola detenido en el `await` de la subida,
+ * asi que pausar un video congelaba toda la cola hasta que alguien cancelaba
+ * esa subida desde otra pantalla.
+ */
+function checkpoint(control: UploadControl): void {
+  if (control.cancelled) throw new Error('cancelled');
+  if (control.paused) throw new Error('paused');
+}
+
+/** Fallo de un PUT que conserva el codigo para decidir si vale reintentar. */
+class UploadHttpError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'UploadHttpError';
+    this.status = status;
+  }
+}
+
+/**
+ * Decide si un fallo merece otro intento.
+ *
+ * Un fallo de red (sin respuesta: `fetch` lanza `TypeError`) siempre se
+ * reintenta; de eso se trata reintentar. Una respuesta del servidor solo si su
+ * codigo esta en la lista de transitorios.
+ */
+function isRetryable(error: unknown): boolean {
+  if (error instanceof UploadHttpError) return RETRYABLE_STATUS.has(error.status);
+  return true;
+}
+
+/** Espera con retroceso exponencial y jitter, acotada por `RETRY_MAX_MS`. */
+function backoffDelay(attempt: number): number {
+  const base = Math.min(RETRY_BASE_MS * (2 ** (attempt - 1)), RETRY_MAX_MS);
+  // El jitter evita que los 6 trabajadores reintenten en el mismo instante y
+  // vuelvan a golpear al servidor en bloque.
+  return base + Math.floor(Math.random() * 400);
+}
+
+/**
+ * Sube un archivo a su URL firmada.
+ *
+ * El `Content-Type` tiene que ser identico al que se uso al firmar: forma
+ * parte de la firma y R2 rechaza la peticion si difiere.
+ */
+async function putFile(target: UploadTarget, file: UploadFile, signal?: AbortSignal): Promise<void> {
+  const body = fs.readFileSync(file.fullPath);
+
+  const headers: Record<string, string> = {
+    'Content-Type': target.contentType,
+    'Content-Length': String(body.length)
+  };
+
+  // El bucket guarda las cabeceras que llegan en el PUT, no las que el
+  // servidor puso al firmar. Sin esto los segmentos quedarian sin cache y el
+  // reproductor los bajaria de nuevo en cada reproduccion.
+  if (target.cacheControl) headers['Cache-Control'] = target.cacheControl;
+
+  const response = await fetch(target.url, {
+    method: 'PUT',
+    headers,
+    body,
+    ...(signal ? { signal } : {})
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    throw new UploadHttpError(
+      `PUT ${file.path} respondio ${response.status}. ${text.slice(0, 200)}`,
+      response.status
+    );
+  }
+}
+
+/**
+ * Sube con reintentos. Una cancelacion o una pausa cortan de inmediato, sin
+ * reintentar: reintentar algo que el usuario acaba de detener solo retrasa el
+ * momento en que la cola recupera el control.
+ */
+async function putWithRetry(target: UploadTarget, file: UploadFile, control: UploadControl): Promise<void> {
+  let lastError: unknown = null;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    checkpoint(control);
+
+    try {
+      await putFile(target, file, control.signal);
+      return;
+    } catch (error) {
+      if (control.cancelled) throw new Error('cancelled');
+      if (control.paused) throw new Error('paused');
+      lastError = error;
+      // Un 403 o un 404 no se arreglan insistiendo: cortar ya deja el error
+      // real a la vista en vez de enterrarlo bajo medio minuto de esperas.
+      if (!isRetryable(error)) break;
+      if (attempt < MAX_ATTEMPTS) await sleep(backoffDelay(attempt));
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error(`No se pudo subir ${file.path}`);
+}
+
+/**
+ * Corre tareas con un tope de concurrencia.
+ * Es un pool simple: N trabajadores tomando de un indice compartido.
+ */
+async function runPool<T>(items: T[], worker: (item: T) => Promise<void>, limit: number): Promise<void> {
+  let index = 0;
+  let failure: unknown = null;
+
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      if (failure) return;
+      const current = index;
+      index += 1;
+      if (current >= items.length) return;
+
+      try {
+        await worker(items[current]!);
+      } catch (error) {
+        // El primer error detiene al resto: seguir subiendo archivos de un
+        // asset que ya fallo es tiempo y ancho de banda tirados.
+        failure = error;
+        return;
+      }
+    }
+  });
+
+  await Promise.all(runners);
+  if (failure) throw failure instanceof Error ? failure : new Error(String(failure));
+}
+
+/**
+ * Prepara la continuacion de una version abierta.
+ *
+ * Devuelve `null` ante cualquier problema, y eso es deliberado: reanudar es una
+ * optimizacion, no un requisito. Si el servidor ya cerro la version, pertenece a
+ * otra sesion o no conoce la ruta (instalacion vieja), se empieza una version
+ * nueva y se reenvia todo. Lo contrario seria dejar al usuario sin poder
+ * reintentar por un detalle del estado remoto.
+ *
+ * Solo se dan por subidos los archivos cuyo tamano coincide exactamente con el
+ * local. Un PUT cortado puede dejar un objeto incompleto, y confiar en el nombre
+ * publicaria un video con un segmento truncado: el reproductor fallaria recien
+ * en manos del espectador, que es el peor momento posible para enterarse.
+ *
+ * El master nunca se salta aunque este arriba: es la senal de que el resto ya
+ * llego y debe ser el ultimo PUT de todos modos.
+ */
+async function loadResumable(
+  versionId: string,
+  files: UploadFile[]
+): Promise<{ ingest: IngestHandle; alreadyUploaded: Set<string> } | null> {
+  let remote: { versionId: string; assetId: string; s3Prefix: string; files: Array<{ path: string; sizeBytes: number }> };
+  try {
+    remote = await api.listUploadedFiles(versionId);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error('[freeframe] no se pudo reanudar la version:', detail);
+    return null;
+  }
+
+  const sizeByPath = new Map(remote.files.map((file) => [file.path, file.sizeBytes]));
+  const alreadyUploaded = new Set<string>();
+  for (const file of files) {
+    if (file.path === MASTER_NAME) continue;
+    if (sizeByPath.get(file.path) === file.sizeBytes) alreadyUploaded.add(file.path);
+  }
+
+  return {
+    ingest: {
+      assetId: remote.assetId,
+      versionId: remote.versionId,
+      s3Prefix: remote.s3Prefix
+    },
+    alreadyUploaded
+  };
+}
+
+/**
+ * Sube una carpeta HLS completa.
+ *
+ * @param {object} params
+ * @param {string} params.outputDir carpeta con master.m3u8 y las renditions
+ * @param {object} params.metadata datos del video para crear el asset
+ * @param {string} params.projectId proyecto destino
+ * @param {string|null} params.folderId carpeta destino, opcional
+ * @param {(p: object) => void} params.onProgress
+ * @param {object} params.control `{cancelled, signal}` para abortar
+ * @param {(assetId: string) => void} params.onReserved asset ya reservado
+ */
+async function uploadHlsFolder({
+  outputDir,
+  metadata,
+  projectId,
+  folderId = null,
+  assetId = null,
+  resumeVersionId = null,
+  onProgress = () => {},
+  control = { cancelled: false },
+  onReserved = () => {},
+  onVersionOpen = () => {}
+}: UploadParams): Promise<UploadResult> {
+  if (!fs.existsSync(path.join(outputDir, MASTER_NAME))) {
+    throw new Error('La carpeta no tiene master.m3u8. Vuelve a convertir el video.');
+  }
+
+  const files = orderForUpload(collectFiles(outputDir));
+  if (files.length === 0) {
+    throw new Error('La carpeta de salida esta vacia.');
+  }
+
+  const totalBytes = files.reduce((sum, f) => sum + f.sizeBytes, 0);
+
+  onProgress({ phase: 'preparing', totalFiles: files.length, totalBytes, uploadedFiles: 0, uploadedBytes: 0 });
+
+  // Reanudar es siempre un intento: si el servidor no reconoce la version, ya
+  // la cerro, o pertenece a otra sesion, se empieza una version nueva en vez de
+  // fallar. Un reintento que no puede continuar debe poder empezar de cero.
+  const resumed = resumeVersionId ? await loadResumable(resumeVersionId, files) : null;
+
+  const ingestPayload = {
+    project_id: projectId,
+    folder_id: folderId,
+    asset_name: metadata.title,
+    original_filename: metadata.originalFilename || `${metadata.title}.mp4`,
+    duration_seconds: metadata.durationSec ?? null,
+    width: metadata.width ?? null,
+    height: metadata.height ?? null,
+    fps: metadata.fps ?? null,
+    total_bytes: totalBytes,
+    file_count: files.length,
+    renditions: (metadata.renditions || []).map((r) => ({
+      name: r.name,
+      width: r.width,
+      height: r.height,
+      playlist_path: `${r.name}/playlist.m3u8`
+    }))
+  };
+  const ingest = resumed
+    ? resumed.ingest
+    : assetId
+      ? await api.initiateVersion(assetId, ingestPayload)
+      : await api.initiateIngest(ingestPayload);
+
+  // El asset ya esta reservado en el servidor. Se avisa antes de subir nada
+  // para que, si esto se interrumpe, el reintento continue sobre este mismo
+  // asset en lugar de crear uno paralelo.
+  if (!assetId) onReserved(ingest.assetId);
+
+  // La version queda anunciada en cuanto existe para que un reintento la
+  // retome en vez de abrir otra y dejar los segmentos de esta inalcanzables.
+  if (!resumed) onVersionOpen(ingest.versionId);
+
+  // Los que ya estan arriba con el tamano correcto no se vuelven a mandar, pero
+  // sí cuentan como subidos: si no, la barra arrancaria en 0% y saltaria al
+  // 90% de golpe, y el usuario no sabria si esta reanudando o empezando.
+  const skip = resumed ? resumed.alreadyUploaded : new Set<string>();
+  const pending = skip.size > 0 ? files.filter((file) => !skip.has(file.path)) : files;
+
+  let uploadedFiles = files.length - pending.length;
+  let uploadedBytes = files.reduce((sum, f) => (skip.has(f.path) ? sum + f.sizeBytes : sum), 0);
+
+  const emit = () => onProgress({
+    phase: 'uploading',
+    totalFiles: files.length,
+    totalBytes,
+    uploadedFiles,
+    uploadedBytes,
+    percent: totalBytes > 0 ? Math.min(99, Math.floor((uploadedBytes / totalBytes) * 100)) : 0
+  });
+
+  if (uploadedFiles > 0) emit();
+
+  try {
+    for (let start = 0; start < pending.length; start += PRESIGN_BATCH_SIZE) {
+      checkpoint(control);
+
+      const chunk = pending.slice(start, start + PRESIGN_BATCH_SIZE);
+
+      // Se firma justo antes de subir el lote: las URLs caducan y firmarlas
+      // todas al principio dejaria las ultimas vencidas en un video largo.
+      const { targets }: { targets: UploadTarget[] } = await api.presignBatch(
+        ingest.versionId,
+        chunk.map((f) => ({ path: f.path, size_bytes: f.sizeBytes }))
+      );
+
+      const byPath = new Map<string, UploadTarget>(targets.map((target) => [target.path, target]));
+
+      const uploadOne = async (file: UploadFile): Promise<void> => {
+        checkpoint(control);
+        const target = byPath.get(file.path);
+        if (!target) throw new Error(`El servidor no firmo ${file.path}`);
+
+        await putWithRetry(target, file, control);
+
+        uploadedFiles += 1;
+        uploadedBytes += file.sizeBytes;
+        emit();
+      };
+
+      // Aunque el master este al final del arreglo, un pool concurrente puede
+      // empezar a subirlo antes de que terminen los segmentos del mismo lote.
+      // Se separa explicitamente para que sea el ultimo PUT real.
+      const master = chunk.find((file) => file.path === MASTER_NAME);
+      const content = master ? chunk.filter((file) => file !== master) : chunk;
+      await runPool(content, uploadOne, CONCURRENCY);
+      if (master) await uploadOne(master);
+    }
+
+    onProgress({ phase: 'finishing', totalFiles: files.length, totalBytes, uploadedFiles, uploadedBytes, percent: 99 });
+
+    // Se informa el total real de la carpeta, no solo lo transferido en este
+    // intento: el servidor lo guarda como el peso del video.
+
+    const done = await api.completeIngest(ingest.versionId, totalBytes);
+
+    onProgress({ phase: 'done', totalFiles: files.length, totalBytes, uploadedFiles, uploadedBytes, percent: 100 });
+
+    return {
+      assetId: done.assetId,
+      versionId: done.versionId,
+      status: done.status,
+      s3Prefix: ingest.s3Prefix,
+      totalFiles: files.length,
+      totalBytes
+    };
+  } catch (error) {
+    // Abortar cierra la version, y una version cerrada ya no se puede reanudar:
+    // el reintento tendria que abrir otra, con otro prefijo, y los segmentos que
+    // si llegaron quedarian inalcanzables. Por eso solo se aborta cuando no va a
+    // haber reintento: al cancelar, para no dejar la version colgada en
+    // "subiendo" para siempre.
+    //
+    // Una pausa y un fallo reintentable dejan la version viva a proposito. Si
+    // nadie vuelve, no queda huerfana: el barrido del servidor recoge las
+    // versiones sin actividad y el asset sin publicar nunca llega al espectador.
+    const message = error instanceof Error ? error.message : String(error);
+    const cancelled = control.cancelled || message === 'cancelled';
+
+    if (cancelled) {
+      await api.abortIngest(ingest.versionId);
+    }
+    throw error;
+  }
+}
+
+module.exports = {
+  CONCURRENCY,
+  PRESIGN_BATCH_SIZE,
+  MAX_ATTEMPTS,
+  MAX_FILE_BYTES,
+  MASTER_NAME,
+  collectFiles,
+  orderForUpload,
+  runPool,
+  uploadHlsFolder
+};

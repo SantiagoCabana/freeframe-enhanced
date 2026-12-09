@@ -1,0 +1,21 @@
+{
+  "name": "freeframe-ingest",
+  "version": "1.0.0",
+  "description": "Sidecar de ingesta de HLS ya transcodificado para FreeFrame",
+  "main": "src/server.js",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node test/unit.test.js && node test/alerts.test.js && node test/desktopVersion.test.js && node test/flow.test.js",
+    "test:alerts": "node test/alerts.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1127.0",
+    "@aws-sdk/s3-request-presigner": "3.1127.0",
+    "jsonwebtoken": "9.0.3",
+    "pg": "8.23.0"
+  }
+}

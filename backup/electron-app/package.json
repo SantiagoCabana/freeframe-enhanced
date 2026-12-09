@@ -1,0 +1,101 @@
+{
+  "name": "freeframe-desktop",
+  "version": "1.0.7",
+  "description": "Aplicación de escritorio de FreeFrame para gestionar y publicar videos",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "start": "npm run build && electron . --no-sandbox",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "compile": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json",
+    "assets": "node scripts/copy-assets.js",
+    "build": "npm run clean && npm run compile && npm run assets",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:logs": "npm run build && npm run test:logs:run",
+    "test:logs:run": "node test/activity-log.test.js && node test/upload-report.test.js && node test/alert-config.test.js && node test/session.test.js && node test/incident-monitor.test.js && node test/update-check.test.js",
+    "test:reconcile": "npm run build && npm run test:reconcile:run",
+    "test:reconcile:run": "node test/reconciler.test.js && node test/uploads-link.test.js",
+    "test:db": "npm run build && ELECTRON_RUN_AS_NODE=1 electron test/uploads-link.test.js",
+    "test:ui": "npm run build && npm run test:ui:run",
+    "test:ui:run": "node test/sidebar-controls.test.js && node test/uploads-model.test.js && node test/folder-style.test.js && node test/video-identity.test.js && node test/publication-queue.test.js && node test/video-player.test.js && node test/ui-wiring.test.js && node test/ipc-contracts.test.js && node test/dependency-rules.test.js",
+    "test:player-view": "npm run build && npm run test:player-view:run",
+    "test:player-view:run": "electron test/player-view.electron.test.js --no-sandbox",
+    "test:ffmpeg": "npm run build && npm run test:ffmpeg:run",
+    "test:ffmpeg:run": "node test/ffmpeg.test.js && node test/convert-batch.test.js",
+    "test:freeframe": "npm run build && npm run test:freeframe:run",
+    "test:freeframe:run": "node test/freeframe-client.test.js && node test/download-playlist.test.js && node test/download-name.test.js && node test/download-service.test.js",
+    "test": "npm run build && npm run test:logs:run && npm run test:ui:run && npm run test:reconcile:run && npm run test:ffmpeg:run && npm run test:freeframe:run && npm run test:player-view:run",
+    "postinstall": "electron-builder install-app-deps",
+    "rebuild": "electron-builder install-app-deps",
+    "dev": "npm run rebuild && npm run build && electron . --no-sandbox",
+    "prebuild:win": "npm run build",
+    "build:win": "electron-builder --win",
+    "prebuild:linux": "npm run build",
+    "build:linux": "electron-builder --linux",
+    "prebuild:all": "npm run build",
+    "build:all": "electron-builder -wl"
+  },
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.5.0",
+    "electron": "44.9.3",
+    "electron-builder": "^24.13.3",
+    "hls.js": "^1.7.2",
+    "typescript": "^7.0.2"
+  },
+  "build": {
+    "appId": "com.conversor.m3u8",
+    "productName": "FreeFrame-desktop",
+    "directories": {
+      "output": "distribucion"
+    },
+    "asar": true,
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "!bin/**/*",
+      "!distribucion/**/*",
+      "!assets/**/*",
+      "!node_modules/better-sqlite3/{deps,src,build/Release/obj.target}/**",
+      "!node_modules/better-sqlite3/*.md",
+      "!**/*.{cpp,h,gyp,gypi,tgz,md,map}"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "assets/icon.ico",
+      "extraResources": [
+        {
+          "from": "bin",
+          "to": "bin",
+          "filter": [
+            "ffmpeg.exe"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "splashImage": null
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "assets/icon.png",
+      "category": "Video",
+      "extraResources": [
+        {
+          "from": "bin",
+          "to": "bin",
+          "filter": [
+            "ffmpeg"
+          ]
+        }
+      ]
+    }
+  },
+  "dependencies": {
+    "better-sqlite3": "13.0.3"
+  }
+}
