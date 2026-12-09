@@ -2,11 +2,13 @@ import logging
 import os
 import re
 import threading
+import redis
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from .config import settings
-from .routers import auth, users, projects, upload, events, assets, me, comments, approvals, share, metadata, branding, instance_branding, notifications, admin, setup, folders, hls_proxy, instance_settings
+from .routers import auth, users, projects, upload, events, assets, me, comments, approvals, share, metadata, branding, instance_branding, notifications, admin, setup, folders, hls_proxy, hls_ingest, hls_ingest_thumbnail, hls_ingest_upload, desktop_optional, instance_settings
 from .services.s3_service import run_startup_bucket_setup
 from .services.email_service import mail_is_configured
 from .middleware.global_rate_limit import GlobalRateLimitMiddleware
@@ -89,6 +91,13 @@ if settings.cors_allows_any_origin:
 else:
     _cors_origin_kwargs = {"allow_origins": settings.cors_origins}
 
+@app.exception_handler(redis.exceptions.ConnectionError)
+@app.exception_handler(redis.exceptions.TimeoutError)
+async def redis_unavailable(request: Request, exc: redis.exceptions.RedisError):
+    logging.getLogger("apps.api.redis").error("Redis unavailable: %s", type(exc).__name__)
+    return JSONResponse(status_code=503, content={"detail": "The server is not answering right now. Try again in a moment."}, headers={"Retry-After": "5"})
+
+
 app.add_middleware(GlobalRateLimitMiddleware)
 app.add_middleware(SetupGuardMiddleware)
 # add_middleware prepends, so the one added last runs first. CORS has to be
@@ -122,10 +131,14 @@ app.include_router(admin.router)
 app.include_router(setup.router)
 app.include_router(folders.router)
 app.include_router(hls_proxy.router)
+app.include_router(hls_ingest.router)
+app.include_router(hls_ingest_thumbnail.router)
+app.include_router(hls_ingest_upload.router)
+app.include_router(desktop_optional.router)
 app.include_router(instance_settings.router)
 app.include_router(instance_branding.router)
 
 @app.get("/health")
-def health():
+async def health():
     return {"status": "ok"}
 

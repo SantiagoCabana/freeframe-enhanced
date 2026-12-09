@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fork deployment defaults
+- Begin integrating Electron/Ingest into the API with authenticated global search; upload, thumbnail and trash operations still require the separate Ingest service.
+- Comment exports exclude replies below deleted comments, matching the visible thread tree.
+- Bound Redis connection and command waits, return 503 for operations requiring an unavailable Redis, and reset inherited PostgreSQL pools in Celery child processes. The global rate limit temporarily fails open after a Redis timeout.
 - Support optional API proxying for HLS segments when shared storage CORS cannot be changed, and validate archive segments concurrently before streaming.
 - Normalize Windows-style paths in existing HLS playlists for playback and ZIP downloads, while rejecting paths outside the media version. Settings reads no longer require the retired compression column.
 - Server multimedia processing and the `worker` service are retired. New web media uploads, metadata processing and burnt-in watermark generation return explicit retirement errors. Prepare videos with Electron/Ingest; existing media, review overlays, email and maintenance remain supported. See [upgrade and rollback notes](docs/media-preparation.md).

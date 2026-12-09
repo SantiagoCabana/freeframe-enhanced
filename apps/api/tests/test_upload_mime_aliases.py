@@ -1,4 +1,4 @@
-"""Browser MIME spellings accepted by POST /upload/initiate (#484).
+"""Browser MIME spellings remain recognized, but web uploads are retired (#484).
 
 The web client sends File.type as is. These are the values real browsers
 report for files FreeFrame can process, measured with Playwright 1.59 on
@@ -6,11 +6,9 @@ macOS (Chromium 147, WebKit 26.4). A .wav from Safari arrived as
 audio/x-wav and was refused with "Unsupported file type: audio/x-wav".
 """
 import uuid
-from unittest.mock import MagicMock
 
 import pytest
 
-import apps.api.routers.upload as upload_module
 from apps.api.models.asset import AssetType
 from apps.api.schemas.upload import ALLOWED_MIME_TYPES, mime_to_asset_type
 
@@ -39,24 +37,9 @@ def test_browser_mime_type_is_allowed_and_typed(mime_type, _ext, expected):
 
 
 @pytest.mark.parametrize("mime_type,ext,expected", BROWSER_TYPES)
-def test_initiate_accepts_browser_mime_type(
-    client, auth_headers, mock_db, test_user, monkeypatch, mime_type, ext, expected
+def test_initiate_refuses_browser_mime_type_without_writes(
+    client, auth_headers, mock_db, mime_type, ext, expected
 ):
-    monkeypatch.setattr(upload_module, "upload_guard_error", lambda db, n: None)
-    monkeypatch.setattr(upload_module, "choose_part_size", lambda db, n: (10 * 1024 * 1024, None))
-    monkeypatch.setattr(upload_module, "require_project_role", lambda db, pid, u, r: None)
-    monkeypatch.setattr(upload_module, "create_multipart_upload", lambda key, mt: "fake-upload-id")
-    mock_db.first.side_effect = [MagicMock(), None]  # project, then no prior version
-
-    added = []
-
-    def _add(obj):
-        if getattr(obj, "id", None) is None:
-            obj.id = uuid.uuid4()
-        added.append(obj)
-
-    mock_db.add.side_effect = _add
-
     resp = client.post(
         "/upload/initiate",
         json={
@@ -69,6 +52,8 @@ def test_initiate_accepts_browser_mime_type(
         headers=auth_headers,
     )
 
-    assert resp.status_code == 200, resp.text
-    asset = next(o for o in added if type(o).__name__ == "Asset")
-    assert asset.asset_type == expected
+    assert resp.status_code == 410, resp.text
+    assert "retired" in resp.json()["detail"]
+    assert mime_to_asset_type(mime_type) == expected
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_called()

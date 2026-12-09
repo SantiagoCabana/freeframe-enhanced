@@ -1,7 +1,14 @@
 from celery import Celery
 from celery.schedules import crontab
+from celery.signals import worker_process_init
 from kombu import Queue
 from kombu.exceptions import OperationalError
+
+
+@worker_process_init.connect
+def _reset_db_pool_after_fork(**_kwargs):
+    from ..database import engine
+    engine.dispose(close=False)
 
 try:
     from ..config import settings

@@ -131,12 +131,10 @@ def test_get_settings_no_row_is_read_only_and_unlimited(client, auth_headers, mo
 
 
 import uuid
-from apps.api.routers import upload as upload_router
-
-
-def test_initiate_upload_rejected_when_over_cap(client, auth_headers, mock_db, test_user, monkeypatch):
-    # Force the upload guard to trip regardless of DB state
-    monkeypatch.setattr(upload_router, "upload_guard_error", lambda db, n: "Storage limit reached — 9 GB of 10 GB used")
+def test_initiate_upload_retired_even_when_over_cap(client, auth_headers, mock_db, monkeypatch):
+    monkeypatch.setattr(storage_service, "get_storage_limit", lambda db: 10_000)
+    monkeypatch.setattr(storage_service, "instance_storage_used_bytes", lambda db: 9_000)
+    assert "Storage limit reached" in storage_service.upload_guard_error(mock_db, 2_000)
     body = {
         "project_id": str(uuid.uuid4()),
         "asset_name": "big.mp4",
@@ -145,16 +143,15 @@ def test_initiate_upload_rejected_when_over_cap(client, auth_headers, mock_db, t
         "file_size_bytes": 2_000_000_000,
     }
     r = client.post("/upload/initiate", headers=auth_headers, json=body)
-    assert r.status_code == 400
-    assert "Storage limit reached" in r.json()["detail"]
+    assert r.status_code == 410
+    assert "retired" in r.json()["detail"]
+    mock_db.add.assert_not_called()
 
 
-def test_initiate_upload_allowed_when_guard_passes(client, auth_headers, mock_db, test_user, monkeypatch):
-    # guard returns None; expect to pass the gate and fail later on project lookup (404)
-    # — proving the guard did NOT block it.
-    monkeypatch.setattr(upload_router, "upload_guard_error", lambda db, n: None)
-    monkeypatch.setattr(upload_router, "choose_part_size", lambda db, n: (10 * 1024 * 1024, None))
-    mock_db.first.return_value = None                    # project not found → 404 after the gate
+def test_initiate_upload_retired_even_when_guard_passes(client, auth_headers, mock_db, monkeypatch):
+    monkeypatch.setattr(storage_service, "get_storage_limit", lambda db: 10_000)
+    monkeypatch.setattr(storage_service, "instance_storage_used_bytes", lambda db: 1_000)
+    assert storage_service.upload_guard_error(mock_db, 1_000) is None
     body = {
         "project_id": str(uuid.uuid4()),
         "asset_name": "ok.mp4",
@@ -163,7 +160,9 @@ def test_initiate_upload_allowed_when_guard_passes(client, auth_headers, mock_db
         "file_size_bytes": 1_000,
     }
     r = client.post("/upload/initiate", headers=auth_headers, json=body)
-    assert r.status_code == 404                          # got past the guard gate
+    assert r.status_code == 410
+    assert "retired" in r.json()["detail"]
+    mock_db.add.assert_not_called()
 
 
 # ── allow_original_downloads ────────────────────────────────────────────────
