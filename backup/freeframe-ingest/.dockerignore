@@ -1,7 +1,0 @@
-node_modules
-npm-debug.log
-test
-.git
-.gitignore
-*.md
-docker-compose.snippet.yml
