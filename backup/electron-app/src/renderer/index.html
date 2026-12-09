@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Código local sin eval; solo las portadas y streams usan HTTPS.
+         Sin worker-src a propósito: el reproductor demuxa en el propio hilo y
+         no se abre esa puerta mientras se investigan fallos de memoria. -->
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self' https:; media-src 'self' https: blob:">
+    <title>FreeFrame-desktop</title>
+    <link rel="stylesheet" href="app/app.css">
+</head>
+<body>
+    <div class="container">
+        <header class="app-shell-bar">
+            <div class="app-brand-zone" id="app-brand-zone">
+                <button type="button" class="app-brand is-active" id="tab-remote"
+                        data-tab="remote" aria-controls="panel-remote" aria-current="page">
+                    <span class="app-brand-mark" aria-hidden="true">
+                        <img src="assets/freeframe-icon.svg" alt="">
+                    </span>
+                    <span>FreeFrame-desktop</span>
+                </button>
+                <button type="button" class="library-sidebar-toggle"
+                        id="remote-sidebar-toggle" aria-controls="remote-sidebar"
+                        aria-expanded="false" aria-label="Mostrar Mi biblioteca"
+                        title="Mostrar Mi biblioteca" hidden></button>
+                <div class="update-badge" id="update-badge" role="status" hidden>
+                    <span class="update-badge-dot" aria-hidden="true"></span>
+                    <span class="update-badge-text" id="update-badge-text"></span>
+                    <button type="button" class="update-badge-open" id="update-badge-open">Abrir</button>
+                </div>
+            </div>
+            <div class="global-search" id="global-search">
+                <span class="global-search-icon" id="global-search-icon" aria-hidden="true"></span>
+                <input type="search" id="global-search-input" autocomplete="off"
+                       placeholder="Buscar videos, carpetas y proyectos" aria-label="Buscar en FreeFrame"
+                       aria-controls="global-search-results" aria-expanded="false">
+                <button type="button" class="icon-btn global-search-clear" id="global-search-clear"
+                        aria-label="Limpiar búsqueda" hidden></button>
+                <div class="global-search-results" id="global-search-results" role="listbox" hidden></div>
+            </div>
+            <div class="app-shell-actions">
+                <div class="shell-menu-wrap">
+                    <button type="button" class="shell-action" id="tools-btn"
+                            aria-haspopup="menu" aria-expanded="false">Herramientas</button>
+                    <div class="shell-menu tools-menu" id="tools-menu" role="menu" hidden>
+                        <button type="button" class="shell-menu-item" id="tab-convert"
+                                data-tab="convert" aria-controls="panel-convert" role="menuitem">Convertir</button>
+                        <button type="button" class="shell-menu-item" id="tools-trash" role="menuitem">Papelera</button>
+                        <span class="shell-menu-divider"></span>
+                        <button type="button" class="shell-menu-item" id="logs-btn" role="menuitem">Logs</button>
+                    </div>
+                </div>
+                <div class="account-profile" id="ff-account-bar">
+                    <button type="button" class="account-avatar-button" id="ff-account-trigger"
+                            aria-label="Cuenta de FreeFrame" aria-haspopup="menu" aria-expanded="false">
+                        <span class="account-avatar" id="ff-account-avatar">P</span>
+                        <span class="account-dot dot-off" id="ff-dot"></span>
+                    </button>
+                    <div class="shell-menu account-menu" id="ff-account-menu" role="menu" hidden>
+                        <div class="account-info"><span id="ff-account-text">Sin conexión</span></div>
+                        <span class="shell-menu-divider"></span>
+                        <div class="theme-menu-section" role="group" aria-label="Apariencia">
+                            <span class="theme-menu-label">Apariencia</span>
+                            <div class="theme-options">
+                                <button type="button" class="theme-option" data-theme-choice="light">Claro</button>
+                                <button type="button" class="theme-option" data-theme-choice="dark">Oscuro</button>
+                            </div>
+                        </div>
+                        <span class="shell-menu-divider"></span>
+                        <div class="account-actions" id="ff-account-actions"></div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- ============ Convertir ============ -->
+        <section class="tab-panel" id="panel-convert"
+                 aria-labelledby="tab-convert" hidden>
+            <div class="view-heading-row convert-heading-row">
+                <h1 class="view-heading">Convertir</h1>
+                <label class="conversion-profile-control" for="conversion-profile">
+                    <span>Uso del equipo</span>
+                    <select id="conversion-profile" aria-describedby="conversion-profile-help">
+                        <option value="turbo">Turbo · aprovecha la tarjeta de video</option>
+                        <option value="balanced">Equilibrado · 40%</option>
+                    </select>
+                </label>
+            </div>
+            <p class="conversion-profile-help" id="conversion-profile-help">
+                Turbo usa la tarjeta de video cuando está disponible y hasta 60% del procesador
+                para alimentarla; es la opción más rápida. Equilibrado se limita al 40% del
+                procesador, para que puedas seguir trabajando mientras tanto. En ambos casos se
+                convierte un video a la vez.
+            </p>
+
+            <div class="file-drop-area" id="file-btn">
+                <div class="file-icon" id="convert-file-icon" aria-hidden="true"></div>
+                <p id="file-label">Selecciona uno o más videos para convertir</p>
+                <p class="sub-label">(.mp4, .mkv, .avi, .mov)</p>
+            </div>
+
+            <div class="file-list-container" id="file-list-container">
+                <!-- Lista de videos seleccionados se generará aquí -->
+                <div class="queue-actions" id="add-more-container" hidden>
+                    <button id="add-more-btn" class="add-more-btn" title="Añadir más videos">
+                        <span>Añadir más videos</span>
+                    </button>
+                    <button id="clear-list-btn" class="clear-list-btn" title="Quitar todos los videos de la lista">
+                        Limpiar lista
+                    </button>
+                </div>
+            </div>
+
+            <button id="convert-btn" class="btn-primary" disabled>Iniciar Conversión</button>
+
+            <div class="status-container" id="global-status-container">
+                <p id="global-status-text"></p>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="global-progress-fill"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ Biblioteca remota ============ -->
+        <section class="tab-panel is-active" id="panel-remote"
+                 aria-labelledby="tab-remote">
+
+            <div class="modal-backdrop" id="ff-login-modal" role="dialog" aria-modal="true"
+                 aria-labelledby="ff-login-title" hidden>
+              <form class="login-form login-dialog" id="ff-login-form">
+                <header class="logs-header">
+                    <div><h2 id="ff-login-title">Iniciar sesión</h2><p>Conecta tu cuenta de FreeFrame</p></div>
+                    <button type="button" id="ff-login-close" class="icon-btn" aria-label="Cerrar"></button>
+                </header>
+                <label class="field">
+                    <span>Correo</span>
+                    <input type="email" id="ff-email" autocomplete="username" required>
+                </label>
+                <label class="field">
+                    <span>Contraseña</span>
+                    <input type="password" id="ff-password" autocomplete="current-password" required>
+                </label>
+                <p class="form-error" id="ff-login-error" hidden></p>
+                <button type="submit" id="ff-login-btn">Conectar</button>
+              </form>
+            </div>
+
+            <!-- Explorador: barra lateral fija con los proyectos y, a la derecha,
+                 el contenido de la carpeta en la que estás parado. -->
+            <div class="library-workspace" id="remote-workspace">
+
+                <aside class="library-sidebar" id="remote-sidebar"
+                       aria-labelledby="remote-sidebar-title" hidden>
+                    <div class="library-sidebar-head">
+                        <h2 class="library-sidebar-title" id="remote-sidebar-title">Mi biblioteca</h2>
+                        <button type="button" class="library-sidebar-create" id="remote-sidebar-new-project"
+                                title="Crear proyecto" aria-label="Crear proyecto"></button>
+                    </div>
+                    <nav class="library-tree" id="remote-tree" aria-label="Proyectos y carpetas"></nav>
+                </aside>
+
+                <div class="library-main" id="remote-main">
+                    <div class="library-browser-header">
+                        <div class="browser-bar" id="remote-bar" hidden>
+                            <div class="browser-location">
+                                <h1 class="view-heading" id="remote-title">Mi biblioteca</h1>
+                                <div class="breadcrumbs" id="remote-breadcrumbs" hidden></div>
+                            </div>
+                            <div class="browser-actions">
+                                <button type="button" class="mini-btn" id="remote-new-project">Proyecto</button>
+                                <button type="button" class="mini-btn" id="remote-new-folder">Carpeta nueva</button>
+                                <button type="button" class="mini-btn" id="remote-upload">Subir</button>
+                                <button type="button" class="mini-btn" id="remote-orphans"
+                                        title="Buscar archivos sueltos en el almacenamiento"
+                                        aria-label="Liberar espacio" hidden>Liberar espacio</button>
+                                <button type="button" class="mini-btn toolbar-menu-btn" id="remote-folder-menu"
+                                        title="Opciones de la carpeta" aria-label="Opciones de la carpeta" hidden></button>
+                                <button type="button" class="mini-btn toolbar-refresh" id="remote-refresh"
+                                        title="Actualizar" aria-label="Actualizar"></button>
+                            </div>
+                        </div>
+
+                        <div class="library-toolbar" id="remote-toolbar" hidden>
+                            <p class="panel-summary" id="remote-summary">Cargando…</p>
+                            <div class="library-toolbar-controls" id="remote-toolbar-controls">
+                                <div class="seg" role="group" aria-label="Forma de ver el contenido">
+                                    <button type="button" class="seg-btn is-active" id="remote-view-grid"
+                                            aria-pressed="true" title="Ver en cuadrícula" aria-label="Ver en cuadrícula"></button>
+                                    <button type="button" class="seg-btn" id="remote-view-list"
+                                            aria-pressed="false" title="Ver en lista" aria-label="Ver en lista"></button>
+                                </div>
+                                <label class="field field-inline">
+                                    <span>Mostrar</span>
+                                    <select id="remote-filter">
+                                        <option value="all">Todo</option>
+                                        <option value="folders">Solo carpetas</option>
+                                        <option value="videos">Solo videos</option>
+                                    </select>
+                                </label>
+                                <label class="field field-inline">
+                                    <span>Ordenar</span>
+                                    <select id="remote-sort">
+                                        <option value="modified">Última modificación</option>
+                                        <option value="name">Nombre A–Z</option>
+                                        <option value="recent">Fecha de subida</option>
+                                    </select>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="library-content-frame">
+                        <div class="browser-grid" id="remote-grid">
+                        </div>
+                        <div class="detail-view" id="remote-detail" hidden></div>
+                        <div class="library-upload-hint" id="remote-upload-hint" hidden></div>
+
+                        <!-- El arrastre externo cubre solo el contenido; el árbol lateral
+                             permanece visible para poder elegir otra carpeta de destino. -->
+                        <div class="library-drop-overlay" id="remote-drop-overlay" hidden>
+                            <div class="library-drop-card">
+                                <span class="library-drop-icon">⬇</span>
+                                <p class="library-drop-text" id="remote-drop-text">Suelta tus videos aquí</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <div class="modal-backdrop" id="share-modal" role="dialog" aria-modal="true"
+             aria-labelledby="share-title" hidden>
+            <form class="settings-dialog" id="share-form">
+                <header class="logs-header">
+                    <div>
+                        <h2 id="share-title">Configurar enlace</h2>
+                        <p id="share-target"></p>
+                    </div>
+                    <button type="button" id="share-close" class="icon-btn" aria-label="Cerrar">✕</button>
+                </header>
+                <div class="settings-body">
+                    <label class="field"><span>Nombre del enlace</span><input id="share-name" maxlength="255" required></label>
+                    <label class="field"><span>Descripción</span><textarea id="share-description" maxlength="2000" rows="2"></textarea></label>
+                    <div class="settings-grid">
+                        <label class="field"><span>Permiso</span><select id="share-permission">
+                            <option value="view">Solo ver</option>
+                            <option value="comment">Ver y comentar</option>
+                            <option value="approve">Revisar y aprobar</option>
+                        </select></label>
+                        <label class="field"><span>Visibilidad</span><select id="share-visibility">
+                            <option value="public">Público</option>
+                            <option value="secure">Solo usuarios de FreeFrame</option>
+                        </select></label>
+                        <label class="field"><span>Contraseña opcional</span><input id="share-password" type="text" autocomplete="off"></label>
+                        <label class="field"><span>Vence (opcional)</span><input id="share-expires" type="datetime-local"></label>
+                    </div>
+                    <div class="settings-checks">
+                        <label><input type="checkbox" id="share-download"> Permitir descargas</label>
+                        <label><input type="checkbox" id="share-versions" checked> Mostrar versiones</label>
+                        <label><input type="checkbox" id="share-watermark"> Mostrar marca de agua</label>
+                    </div>
+                    <p class="form-error" id="share-error" hidden></p>
+                </div>
+                <footer class="settings-footer">
+                    <button type="button" class="mini-btn" id="share-cancel">Cancelar</button>
+                    <button type="submit" class="mini-btn settings-save" id="share-save">Crear enlace</button>
+                </footer>
+            </form>
+        </div>
+
+        <div class="modal-backdrop" id="logs-modal" role="dialog" aria-modal="true"
+             aria-labelledby="logs-title" hidden>
+            <section class="logs-dialog">
+                <header class="logs-header">
+                    <div>
+                        <h2 id="logs-title">Registro de actividad</h2>
+                        <p id="logs-count">0 eventos</p>
+                    </div>
+                    <button type="button" id="logs-close-btn" class="icon-btn" aria-label="Cerrar logs">✕</button>
+                </header>
+                <div class="logs-filters" role="group" aria-label="Filtrar registro">
+                    <button type="button" class="mini-btn is-active" data-log-filter="all">Todos</button>
+                    <button type="button" class="mini-btn" data-log-filter="error">Errores</button>
+                    <button type="button" class="mini-btn" data-log-filter="success">Completados</button>
+                </div>
+                <div class="logs-list" id="logs-list"></div>
+                <footer class="logs-footer">
+                    <button type="button" id="logs-open-file-btn" class="mini-btn">Ver archivo de errores</button>
+                    <button type="button" id="logs-open-uploads-btn" class="mini-btn">Ver archivo de subidas</button>
+                    <button type="button" id="logs-clear-btn" class="mini-btn">Limpiar logs</button>
+                </footer>
+            </section>
+        </div>
+    </div>
+
+    <aside class="activity-panel" id="activity-panel" aria-label="Procesos de video" hidden>
+        <header class="activity-panel-head">
+            <strong id="activity-title">Cola de subidas a FreeFrame</strong>
+            <div class="activity-panel-actions">
+                <button type="button" id="activity-clear" class="mini-btn activity-clear" hidden>Limpiar</button>
+                <button type="button" id="activity-resume-all" class="activity-resume-all" hidden>Reanudar</button>
+                <button type="button" id="activity-cancel-all" class="activity-cancel-all" hidden>Cancelar todo</button>
+                <button type="button" id="activity-toggle" class="icon-btn activity-toggle"
+                        aria-controls="activity-list" aria-expanded="false" aria-label="Mostrar cola"></button>
+            </div>
+        </header>
+        <div class="activity-list" id="activity-list" aria-live="polite" hidden></div>
+    </aside>
+
+    <script type="module" src="app/app.js"></script>
+</body>
+</html>
