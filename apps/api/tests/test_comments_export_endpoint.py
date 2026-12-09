@@ -69,6 +69,26 @@ def test_edl_export_happy_path(_, client, mock_db, auth_headers):
 
 
 @patch("apps.api.routers.comments.require_asset_access")
+def test_export_excludes_descendants_of_deleted_comments(_, client, mock_db, auth_headers):
+    from sqlalchemy.dialects import postgresql
+
+    asset, version = _asset(), _version()
+    mock_db.first.side_effect = [asset, version, None]
+    mock_db.order_by.return_value = mock_db
+    mock_db.all.return_value = []
+    response = client.get(
+        f"/assets/{asset.id}/comments/export?format=csv&version_id={version.id}",
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    predicates = [str(arg.compile(dialect=postgresql.dialect()))
+                  for call in mock_db.filter.call_args_list for arg in call.args
+                  if hasattr(arg, "compile")]
+    assert any("WITH RECURSIVE under_deleted" in predicate and "NOT IN" in predicate
+               for predicate in predicates)
+
+
+@patch("apps.api.routers.comments.require_asset_access")
 def test_fps_required_when_unknown(_, client, mock_db, auth_headers):
     asset, version = _asset(), _version()
     mock_db.first.side_effect = [asset, version, _media(fps=None)]

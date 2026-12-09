@@ -10,3 +10,4 @@ from .branding import ProjectBranding, WatermarkSettings
 from .instance_settings import InstanceSettings
 from .instance_branding import InstanceBranding
 from .activity import Mention, ActivityLog, Notification
+from .desktop_thumbnail_history import DesktopThumbnailHistory

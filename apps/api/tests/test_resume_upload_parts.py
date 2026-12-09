@@ -1,11 +1,4 @@
-"""Tests for GET /upload/{version_id}/parts, which is what makes a resume possible.
-
-The endpoint answers "what does the backend already hold for this upload", so the
-client can send the rest instead of the lot. Two properties carry the weight:
-a part only counts as held when its *size* matches what this upload cuts parts
-at, and the chunk size the client is told to use comes from the server rather
-than from its own constant.
-"""
+"""Retired resume contracts and historical multipart safety checks."""
 import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -26,7 +19,6 @@ CHUNK = 10 * MB
 # 23 MB is two full parts and a 3 MB remainder, so the final part is a different
 # size from its siblings -- which is the case a uniform size check gets wrong.
 TOTAL = 23 * MB
-ASSET_ID = uuid.uuid4()
 
 
 def _listing(*pairs) -> list[dict]:
@@ -97,418 +89,192 @@ def test_an_unrecorded_chunk_size_falls_back_to_the_constant_when_nothing_is_hel
     assert _pinned_chunk_size(version, _listing((1, 5 * MB))) == CHUNK_SIZE_BYTES
 
 
-# ---------------------------------------------------------------- the endpoint
+# ------------------------------------------------------ retired HTTP contracts
 
-@pytest.fixture
-def resumable(mock_db, test_user):
-    """A version still uploading, its media file, and both wired into the session."""
-    version = MagicMock()
-    version.id = uuid.uuid4()
-    version.asset_id = ASSET_ID
-    version.created_by = test_user.id
-    version.processing_status = ProcessingStatus.uploading
-    version.upload_id = "upload-1"
-    version.chunk_size_bytes = CHUNK
-    version.last_activity_at = None
-
-    media_file = MagicMock()
-    media_file.version_id = version.id
-    media_file.s3_key_raw = "raw/p/a/v/original.mp4"
-    media_file.file_size_bytes = TOTAL
-    media_file.original_filename = "clip.mp4"
-    media_file.mime_type = "video/mp4"
-
-    mock_db.first.side_effect = [version, media_file]
-    return version, media_file
-
-
-def _url(version) -> str:
-    return f"/upload/{version.id}/parts"
-
-
-def test_it_reports_the_parts_held_and_the_pinned_chunk_size(
-    client, auth_headers, resumable, monkeypatch
-):
-    version, _ = resumable
-    monkeypatch.setattr(
-        upload_module, "list_upload_parts",
-        lambda k, u: _listing((1, CHUNK), (2, CHUNK)),
-    )
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["state"] == "resumable"
-    assert body["held_part_numbers"] == [1, 2]
-    assert body["chunk_size_bytes"] == CHUNK
-    assert body["file_size_bytes"] == TOTAL
-    # The client needs these to keep uploading and has no way to have kept them
-    # across a closed tab.
-    assert body["upload_id"] == "upload-1"
-    assert body["s3_key"] == "raw/p/a/v/original.mp4"
-    assert body["original_filename"] == "clip.mp4"
-
-
-def test_asking_to_resume_counts_as_activity(
-    client, auth_headers, mock_db, resumable, monkeypatch
-):
-    # Otherwise a resume started just inside the reaper's window races it, and the
-    # reaper aborts the upload underneath the transfer it just handed out.
-    version, _ = resumable
-    monkeypatch.setattr(upload_module, "list_upload_parts", lambda k, u: [])
-
-    client.get(_url(version), headers=auth_headers)
-
-    assert version.last_activity_at is not None
-    # And written down. `get_db` never commits, so without the commit in the
-    # endpoint the timestamp lives only on this MagicMock and the reaper still
-    # sees the old one -- the assertion above passes either way.
-    mock_db.commit.assert_called_once()
-
-
-def test_it_reports_the_activity_from_before_it_asked(
-    client, auth_headers, resumable, monkeypatch
-):
-    """The client asks before a discard whether the upload is still running.
-
-    This request is itself recorded as activity, so reporting the stored value
-    after that would always say "just now", and every discard would look like it
-    was aimed at a live transfer.
-    """
-    from datetime import datetime, timedelta, timezone
-    version, _ = resumable
-    earlier = datetime.now(timezone.utc) - timedelta(minutes=10)
-    version.last_activity_at = earlier
-    monkeypatch.setattr(upload_module, "list_upload_parts", lambda k, u: [])
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    reported = datetime.fromisoformat(resp.json()["last_activity_at"])
-    assert reported == earlier
-    assert version.last_activity_at > earlier
-
-
-def test_it_reports_its_own_clock_as_it_answers(
-    client, auth_headers, resumable, monkeypatch
-):
-    """The client judges "moved since the click" from durations, not stamps.
-
-    `last_activity_at` is on the server's clock and the click on the browser's.
-    Comparing them directly is off by however far the clocks disagree, so the
-    answer carries the server's time and the client measures the activity's
-    age on this clock alone.
-    """
-    from datetime import datetime, timedelta, timezone
-    version, _ = resumable
-    monkeypatch.setattr(upload_module, "list_upload_parts", lambda k, u: [])
-
-    before = datetime.now(timezone.utc)
-    resp = client.get(_url(version), headers=auth_headers)
-    after = datetime.now(timezone.utc)
-
-    reported = datetime.fromisoformat(resp.json()["server_time"])
-    assert reported.tzinfo is not None
-    assert before - timedelta(seconds=1) <= reported <= after + timedelta(seconds=1)
-
-
-def test_an_assembled_answer_reports_its_own_clock_too(
-    client, auth_headers, resumable, monkeypatch
-):
-    from datetime import datetime, timedelta, timezone
-    version, _ = resumable
-
-    def _gone(key, upload_id):
-        raise MultipartUploadGone(key)
-
-    monkeypatch.setattr(upload_module, "list_upload_parts", _gone)
-    monkeypatch.setattr(upload_module, "head_object_size", lambda k: TOTAL)
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    assert resp.json()["state"] == "assembled"
-    reported = datetime.fromisoformat(resp.json()["server_time"])
-    assert abs(datetime.now(timezone.utc) - reported) < timedelta(seconds=5)
-
-
-def test_asking_about_an_upload_that_just_moved_does_not_count_as_moving_it(
-    client, auth_headers, mock_db, resumable, monkeypatch
-):
-    """Otherwise a refusal renews itself.
-
-    The client refuses to discard or resume an upload that moved within the last
-    few minutes. If the request it made to find that out were recorded as
-    activity, the next attempt would find it "just moved" again -- and so would
-    every attempt after it, for as long as someone kept pressing Resume.
-    """
-    from datetime import datetime, timedelta, timezone
-    version, _ = resumable
-    recently = datetime.now(timezone.utc) - timedelta(seconds=40)
-    version.last_activity_at = recently
-    monkeypatch.setattr(upload_module, "list_upload_parts", lambda k, u: [])
-
-    first = client.get(_url(version), headers=auth_headers)
-    assert version.last_activity_at == recently
-
-    # And a second look reports the same moment, not the first look.
-    mock_db.first.side_effect = [version, _]
-    second = client.get(_url(version), headers=auth_headers)
-    assert first.json()["last_activity_at"] == second.json()["last_activity_at"]
+@pytest.mark.parametrize("state", list(ProcessingStatus))
+def test_resume_retired_for_every_version_state(client, auth_headers, mock_db, test_user, state):
+    version = MagicMock(id=uuid.uuid4(), created_by=test_user.id,
+                        processing_status=state, upload_id="secret-upload")
+    mock_db.first.return_value = version
+    response = client.get(f"/upload/{version.id}/parts", headers=auth_headers)
+    assert response.status_code == 410
+    assert "retired" in response.json()["detail"]
+    assert "secret-upload" not in response.text
+    mock_db.query.assert_not_called()
     mock_db.commit.assert_not_called()
 
 
-def test_the_recorded_chunk_size_decides_which_parts_are_held(
-    client, auth_headers, mock_db, test_user, monkeypatch
-):
-    """An upload pinned to something other than today's constant still resumes.
-
-    This is the whole reason the column exists: `CHUNK_SIZE_BYTES` can change
-    between the upload and the resume, and every part already in the bucket was
-    cut at the old size. Reading the constant instead of the record rejects all
-    of them as the wrong size, and the upload the pinning exists to rescue is
-    the one that cannot be resumed. The fixture elsewhere pins exactly the
-    constant, so it cannot tell the two apart.
-    """
-    pinned = 8 * MB
-    assert pinned != CHUNK_SIZE_BYTES, "the point of this test is that they differ"
-
-    version = MagicMock()
-    version.id = uuid.uuid4()
-    version.asset_id = ASSET_ID
-    version.created_by = test_user.id
-    version.processing_status = ProcessingStatus.uploading
-    version.upload_id = "upload-1"
-    version.chunk_size_bytes = pinned
-    version.last_activity_at = None
-
-    media_file = MagicMock()
-    media_file.version_id = version.id
-    media_file.s3_key_raw = "raw/p/a/v/original.mp4"
-    media_file.file_size_bytes = TOTAL
-    media_file.original_filename = "clip.mp4"
-    media_file.mime_type = "video/mp4"
-    mock_db.first.side_effect = [version, media_file]
-
-    # 23 MB cut at 8 MB is 8 + 8 + 7, so both listed parts are full-size ones.
-    monkeypatch.setattr(
-        upload_module, "list_upload_parts",
-        lambda k, u: _listing((1, pinned), (2, pinned)),
-    )
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["chunk_size_bytes"] == pinned
-    # Judged against the pin. Against the constant these are short parts and
-    # nothing counts as held.
-    assert body["held_part_numbers"] == [1, 2]
+def test_resume_requires_authentication(client):
+    response = client.get(f"/upload/{uuid.uuid4()}/parts")
+    assert response.status_code in (401, 403)
 
 
-def test_a_backend_without_listparts_resumes_with_nothing_held(
-    client, auth_headers, resumable, monkeypatch
-):
-    # Every part is sent again, into the same multipart upload. That saves
-    # nothing, but it completes -- which is better than refusing to run at all on
-    # a backend whose only sin is not implementing ListParts.
-    version, _ = resumable
-
-    def _unsupported(key, upload_id):
-        raise MultipartListingUnsupported("NotImplemented")
-
-    monkeypatch.setattr(upload_module, "list_upload_parts", _unsupported)
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    assert resp.status_code == 200
-    assert resp.json()["state"] == "resumable"
-    assert resp.json()["held_part_numbers"] == []
+def test_resume_of_another_users_upload_never_discloses_details(client, auth_headers, mock_db):
+    version = MagicMock(id=uuid.uuid4(), created_by=uuid.uuid4(), upload_id="secret-upload")
+    mock_db.first.return_value = version
+    response = client.get(f"/upload/{version.id}/parts", headers=auth_headers)
+    assert response.status_code == 410
+    assert "secret-upload" not in response.text
+    mock_db.query.assert_not_called()
+    mock_db.commit.assert_not_called()
 
 
-def test_an_already_assembled_object_is_reported_as_assembled(
-    client, auth_headers, resumable, monkeypatch
-):
-    # CompleteMultipartUpload ran and the status write did not. There is nothing
-    # to upload; the client finishes by retrying the completion.
-    version, _ = resumable
-
-    def _gone(key, upload_id):
-        raise MultipartUploadGone(key)
-
-    monkeypatch.setattr(upload_module, "list_upload_parts", _gone)
-    monkeypatch.setattr(upload_module, "head_object_size", lambda k: TOTAL)
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    assert resp.status_code == 200
-    assert resp.json()["state"] == "assembled"
-    assert resp.json()["held_part_numbers"] == []
+def test_initiate_retired_without_allocating_parts(client, auth_headers, mock_db, monkeypatch):
+    storage = MagicMock()
+    monkeypatch.setattr("apps.api.services.s3_service.get_s3_client", storage)
+    response = client.post("/upload/initiate", headers=auth_headers, json={
+        "project_id": str(uuid.uuid4()), "asset_name": "clip",
+        "original_filename": "clip.mp4", "mime_type": "video/mp4", "file_size_bytes": TOTAL,
+    })
+    assert response.status_code == 410
+    storage.assert_not_called()
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_called()
 
 
-def test_a_reaped_upload_is_reported_as_gone(client, auth_headers, resumable, monkeypatch):
-    version, _ = resumable
+# ----------------------------------------------- historical S3 safety contracts
 
-    def _gone(key, upload_id):
-        raise MultipartUploadGone(key)
-
-    monkeypatch.setattr(upload_module, "list_upload_parts", _gone)
-    monkeypatch.setattr(upload_module, "head_object_size", lambda k: None)
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    assert resp.status_code == 409
-    assert "no longer available" in resp.json()["detail"]
-
-
-def test_storage_that_cannot_be_reached_is_not_reported_as_gone(
-    client, auth_headers, resumable, monkeypatch
-):
-    # "Could not find out" must never become "upload the whole file again". This
-    # is the same distinction /upload/complete makes, and for the same reason.
-    version, _ = resumable
-
-    def _blip(key, upload_id):
-        raise EndpointConnectionError(endpoint_url="http://storage")
-
-    monkeypatch.setattr(upload_module, "list_upload_parts", _blip)
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    assert resp.status_code == 503
-    # Coded like initiate's, so a queued Resume that meets a storage outage
-    # waits saying "Waiting for storage", not "Waiting for connection".
-    assert resp.json()["detail"] == {
-        "code": "storage_unavailable",
-        "message": "Could not reach storage to check this upload. Please retry.",
-        "retry_after": 5,
-    }
-    assert resp.headers["Retry-After"] == "5"
+@pytest.mark.parametrize("code,expected", [
+    ("NoSuchUpload", MultipartUploadGone), ("NoSuchKey", MultipartUploadGone),
+    ("404", MultipartUploadGone), ("NotFound", MultipartUploadGone),
+    ("NotImplemented", MultipartListingUnsupported),
+    ("MethodNotAllowed", MultipartListingUnsupported),
+    ("AccessDenied", ClientError), ("InvalidRequest", ClientError),
+])
+def test_listing_distinguishes_gone_unsupported_and_other_errors(monkeypatch, code, expected):
+    from apps.api.services import s3_service
+    storage = MagicMock()
+    storage.list_parts.side_effect = ClientError({"Error": {"Code": code}}, "ListParts")
+    monkeypatch.setattr(s3_service, "get_s3_client", lambda: storage)
+    with pytest.raises(expected):
+        s3_service.list_upload_parts("raw/key", "upload-1")
 
 
-def test_an_unreachable_head_during_a_gone_upload_is_not_reported_as_gone(
-    client, auth_headers, resumable, monkeypatch
-):
-    version, _ = resumable
-
-    def _gone(key, upload_id):
-        raise MultipartUploadGone(key)
-
-    def _blip(key):
-        raise EndpointConnectionError(endpoint_url="http://storage")
-
-    monkeypatch.setattr(upload_module, "list_upload_parts", _gone)
-    monkeypatch.setattr(upload_module, "head_object_size", _blip)
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    assert resp.status_code == 503
-    assert resp.json()["detail"]["code"] == "storage_unavailable"
-    assert resp.json()["detail"]["retry_after"] == 5
+def test_listing_uses_backend_marker_and_sorts_parts(monkeypatch):
+    from apps.api.services import s3_service
+    storage = MagicMock()
+    storage.list_parts.side_effect = [
+        {"Parts": _listing((3, 3 * MB)), "IsTruncated": True, "NextPartNumberMarker": 3},
+        {"Parts": _listing((1, CHUNK)), "IsTruncated": False},
+    ]
+    monkeypatch.setattr(s3_service, "get_s3_client", lambda: storage)
+    assert s3_service.list_upload_parts("raw/key", "upload-1") == _listing((1, CHUNK), (3, 3 * MB))
+    assert storage.list_parts.call_args_list[1].kwargs["PartNumberMarker"] == 3
 
 
-def test_a_version_that_is_no_longer_uploading_has_nothing_to_resume(
-    client, auth_headers, mock_db, test_user, monkeypatch
-):
-    version = MagicMock()
-    version.id = uuid.uuid4()
-    version.created_by = test_user.id
-    version.processing_status = ProcessingStatus.processing
-    mock_db.first.side_effect = [version]
-    listed = []
-    monkeypatch.setattr(
-        upload_module, "list_upload_parts", lambda k, u: listed.append(k) or []
-    )
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    assert resp.status_code == 409
-    assert "already processing" in resp.json()["detail"]
-    assert listed == []
+def test_listing_unreachable_storage_is_not_reported_as_gone(monkeypatch):
+    from apps.api.services import s3_service
+    storage = MagicMock()
+    storage.list_parts.side_effect = EndpointConnectionError(endpoint_url="http://storage")
+    monkeypatch.setattr(s3_service, "get_s3_client", lambda: storage)
+    with pytest.raises(EndpointConnectionError):
+        s3_service.list_upload_parts("raw/key", "upload-1")
 
 
-def test_another_users_upload_cannot_be_inspected(
-    client, auth_headers, mock_db, monkeypatch
-):
-    # The response carries the key and the upload id, which together are enough
-    # to write into somebody else's object.
-    version = MagicMock()
-    version.id = uuid.uuid4()
-    version.created_by = uuid.uuid4()
-    version.processing_status = ProcessingStatus.uploading
-    mock_db.first.side_effect = [version]
-    listed = []
-    monkeypatch.setattr(
-        upload_module, "list_upload_parts", lambda k, u: listed.append(k) or []
-    )
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    assert resp.status_code == 403
-    assert listed == []
+def test_listing_stops_when_backend_marker_does_not_advance(monkeypatch):
+    from apps.api.services import s3_service
+    storage = MagicMock()
+    storage.list_parts.return_value = {"IsTruncated": True, "NextPartNumberMarker": 3}
+    monkeypatch.setattr(s3_service, "get_s3_client", lambda: storage)
+    assert s3_service.list_upload_parts("raw/key", "upload-1") == []
+    assert storage.list_parts.call_count == 2
 
 
-def test_a_version_with_no_recorded_upload_id_cannot_be_resumed(
-    client, auth_headers, mock_db, test_user, monkeypatch
-):
-    # Rows predating upload ids being stored. Nothing can name the multipart
-    # upload they belong to, and a bucket scan is not an alternative: MinIO reads
-    # ListMultipartUploads from a node-local cache that a restart empties.
-    version = MagicMock()
-    version.id = uuid.uuid4()
-    version.created_by = test_user.id
-    version.processing_status = ProcessingStatus.uploading
-    version.upload_id = None
-
-    media_file = MagicMock()
-    media_file.s3_key_raw = "raw/p/a/v/original.mp4"
-    media_file.file_size_bytes = TOTAL
-    mock_db.first.side_effect = [version, media_file]
-
-    resp = client.get(_url(version), headers=auth_headers)
-
-    assert resp.status_code == 409
-    assert "cannot be resumed" in resp.json()["detail"]
+@pytest.mark.parametrize("response,expected", [({"ContentLength": TOTAL}, TOTAL), ({"ContentLength": 0}, 0)])
+def test_head_reports_object_size_including_empty_object(monkeypatch, response, expected):
+    from apps.api.services import s3_service
+    storage = MagicMock()
+    storage.head_object.return_value = response
+    monkeypatch.setattr(s3_service, "_get_probe_client", lambda: storage)
+    assert s3_service.head_object_size("raw/key") == expected
 
 
-def test_initiate_tells_the_client_which_chunk_size_to_use(
-    client, auth_headers, mock_db, test_user, monkeypatch
-):
-    """The constant was dead code, so the client's own was the only one in play."""
-    monkeypatch.setattr(upload_module, "upload_guard_error", lambda db, size: None)
-    monkeypatch.setattr(upload_module, "choose_part_size", lambda db, n: (10 * 1024 * 1024, None))
-    monkeypatch.setattr(upload_module, "require_project_role", lambda *a, **k: None)
-    monkeypatch.setattr(upload_module, "create_multipart_upload", lambda k, m: "upload-1")
+@pytest.mark.parametrize("code", ["NoSuchKey", "404", "NotFound"])
+def test_head_only_reports_missing_for_gone_codes(monkeypatch, code):
+    from apps.api.services import s3_service
+    storage = MagicMock()
+    storage.head_object.side_effect = ClientError({"Error": {"Code": code}}, "HeadObject")
+    monkeypatch.setattr(s3_service, "_get_probe_client", lambda: storage)
+    assert s3_service.head_object_size("raw/key") is None
 
-    project = MagicMock()
-    project_id = uuid.uuid4()
-    # project lookup, then the last-version lookup (none: this is version 1).
-    mock_db.first.side_effect = [project, None]
 
-    recorded = []
+@pytest.mark.parametrize("error", [
+    ClientError({"Error": {"Code": "AccessDenied"}}, "HeadObject"),
+    EndpointConnectionError(endpoint_url="http://storage"),
+])
+def test_head_failures_are_not_reported_as_missing(monkeypatch, error):
+    from apps.api.services import s3_service
+    storage = MagicMock()
+    storage.head_object.side_effect = error
+    monkeypatch.setattr(s3_service, "_get_probe_client", lambda: storage)
+    with pytest.raises(type(error)):
+        s3_service.head_object_size("raw/key")
 
-    def _add(obj):
-        # The rows get their identity from the database on add+flush.
-        if getattr(obj, "id", None) is None:
-            obj.id = uuid.uuid4()
-        recorded.append(obj)
 
-    mock_db.add.side_effect = _add
+def test_head_without_size_is_not_reported_as_missing(monkeypatch):
+    from apps.api.services import s3_service
+    storage = MagicMock()
+    storage.head_object.return_value = {}
+    monkeypatch.setattr(s3_service, "_get_probe_client", lambda: storage)
+    with pytest.raises(s3_service.ObjectSizeUnavailable):
+        s3_service.head_object_size("raw/key")
 
-    resp = client.post(
-        "/upload/initiate",
-        json={
-            "project_id": str(project_id),
-            "asset_name": "clip",
-            "original_filename": "clip.mp4",
-            "mime_type": "video/mp4",
-            "file_size_bytes": TOTAL,
-        },
-        headers=auth_headers,
-    )
 
-    assert resp.status_code == 200
-    assert resp.json()["chunk_size_bytes"] == CHUNK_SIZE_BYTES
-    # And pinned to the row, so a later release changing the constant cannot move
-    # the byte ranges of an upload that is already in flight.
-    versions = [o for o in recorded if hasattr(o, "version_number")]
-    assert versions and versions[0].chunk_size_bytes == CHUNK_SIZE_BYTES
+@pytest.mark.parametrize("wrong", ["owner", "upload_id", "key"])
+def test_abort_rejects_foreign_historical_upload_before_storage(client, auth_headers, mock_db, test_user, monkeypatch, wrong):
+    version = MagicMock(id=uuid.uuid4(), created_by=test_user.id, upload_id="upload-1")
+    if wrong == "owner":
+        version.created_by = uuid.uuid4()
+    media = MagicMock(s3_key_raw="raw/p/a/v/original.mp4")
+    mock_db.with_for_update.return_value = mock_db
+    mock_db.first.side_effect = [version, None if wrong == "key" else media]
+    storage = MagicMock()
+    monkeypatch.setattr(upload_module, "abort_multipart_upload", storage)
+    response = client.post("/upload/abort", headers=auth_headers, json={
+        "version_id": str(version.id), "s3_key": "raw/foreign" if wrong == "key" else media.s3_key_raw,
+        "upload_id": "foreign" if wrong == "upload_id" else "upload-1",
+    })
+    assert response.status_code == (404 if wrong == "key" else 403)
+    storage.assert_not_called()
+    mock_db.commit.assert_not_called()
+
+
+def test_abort_unreachable_storage_preserves_upload(client, auth_headers, mock_db, test_user, monkeypatch):
+    version = MagicMock(id=uuid.uuid4(), created_by=test_user.id, upload_id="upload-1",
+                        processing_status=ProcessingStatus.uploading)
+    media = MagicMock(s3_key_raw="raw/p/a/v/original.mp4")
+    mock_db.with_for_update.return_value = mock_db
+    mock_db.first.side_effect = [version, media]
+    storage = MagicMock(side_effect=EndpointConnectionError(endpoint_url="http://storage"))
+    monkeypatch.setattr(upload_module, "abort_multipart_upload", storage)
+    response = client.post("/upload/abort", headers=auth_headers, json={
+        "version_id": str(version.id), "s3_key": media.s3_key_raw, "upload_id": "upload-1",
+    })
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "5"
+    assert version.processing_status == ProcessingStatus.uploading
+    mock_db.commit.assert_not_called()
+    mock_db.delete.assert_not_called()
+
+
+@pytest.mark.parametrize("code,expected", [("NoSuchUpload", 204), ("AccessDenied", 500)])
+def test_abort_tolerates_gone_but_not_denied_storage(client, auth_headers, mock_db, test_user, monkeypatch, code, expected):
+    version = MagicMock(id=uuid.uuid4(), created_by=test_user.id, upload_id="upload-1",
+                        processing_status=ProcessingStatus.uploading)
+    media = MagicMock(s3_key_raw="raw/p/a/v/original.mp4")
+    mock_db.with_for_update.return_value = mock_db
+    mock_db.first.side_effect = [version, media]
+    storage = MagicMock(side_effect=ClientError({"Error": {"Code": code}}, "AbortMultipartUpload"))
+    monkeypatch.setattr(upload_module, "abort_multipart_upload", storage)
+    response = client.post("/upload/abort", headers=auth_headers, json={
+        "version_id": str(version.id), "s3_key": media.s3_key_raw, "upload_id": "upload-1",
+    })
+    assert response.status_code == expected
+    storage.assert_called_once_with(media.s3_key_raw, version.upload_id)
+    if expected == 204:
+        assert version.processing_status == ProcessingStatus.failed
+        mock_db.commit.assert_called_once()
+    else:
+        assert version.processing_status == ProcessingStatus.uploading
+        mock_db.commit.assert_not_called()
+    mock_db.delete.assert_not_called()

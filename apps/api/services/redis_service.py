@@ -1,18 +1,37 @@
+import logging
 import redis
 import secrets
+import time
 from typing import Optional
 from ..config import settings
 
 # Redis client
 _redis_client: Optional[redis.Redis] = None
+logger = logging.getLogger(__name__)
+REDIS_TIMEOUT_SECONDS = 2.0
+LIMITER_PAUSE_SECONDS = 10.0
+_limiter_paused_until = 0.0
 
 
 def get_redis() -> redis.Redis:
     """Get Redis client singleton."""
     global _redis_client
     if _redis_client is None:
-        _redis_client = redis.from_url(settings.redis_url, decode_responses=True)
+        _redis_client = redis.from_url(settings.redis_url, decode_responses=True,
+                                      socket_timeout=REDIS_TIMEOUT_SECONDS,
+                                      socket_connect_timeout=REDIS_TIMEOUT_SECONDS)
     return _redis_client
+
+
+def limiter_paused() -> bool:
+    return time.monotonic() < _limiter_paused_until
+
+
+def pause_limiter_after(exc: Exception) -> None:
+    global _limiter_paused_until
+    if isinstance(exc, redis.exceptions.TimeoutError):
+        _limiter_paused_until = time.monotonic() + LIMITER_PAUSE_SECONDS
+        logger.warning("Redis timed out; global rate limiting is temporarily disabled")
 
 
 # Magic code keys
