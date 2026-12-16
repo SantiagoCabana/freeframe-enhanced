@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { useTranslations } from 'next-intl'
 import { Download, Link as LinkIcon, Pencil, Share2, Trash2 } from 'lucide-react'
 import { copyToClipboard } from '@/lib/utils'
 import { withBasePath } from '@/lib/base-path'
@@ -31,12 +32,13 @@ export function AssetMenuItems({
   onRename,
   onDelete,
 }: AssetMenuHandlers & { asset: Pick<Asset, 'id' | 'project_id'> }) {
+  const t = useTranslations('library')
   return (
     <>
       {onShare && (
         <>
           <MenuAction icon={Share2} onSelect={onShare}>
-            Create Share Link
+            {t('createShareLink')}
           </MenuAction>
           <MenuSeparator />
         </>
@@ -46,7 +48,7 @@ export function AssetMenuItems({
           <DownloadSubmenu load={loadDownloadOptions} onPick={onDownload} />
         ) : (
           <MenuAction icon={Download} onSelect={() => onDownload()} immediate>
-            Download
+            {t('download')}
           </MenuAction>
         ))}
       <MenuAction
@@ -58,17 +60,17 @@ export function AssetMenuItems({
           )
         }}
       >
-        Copy Asset URL
+        {t('copyAssetUrl')}
       </MenuAction>
       {(onRename || onDelete) && <MenuSeparator />}
       {onRename && (
         <MenuAction icon={Pencil} onSelect={onRename}>
-          Rename
+          {t('rename')}
         </MenuAction>
       )}
       {onDelete && (
         <MenuAction icon={Trash2} onSelect={onDelete} danger>
-          Delete
+          {t('delete')}
         </MenuAction>
       )}
     </>

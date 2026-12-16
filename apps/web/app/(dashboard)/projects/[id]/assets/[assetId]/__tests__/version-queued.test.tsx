@@ -17,7 +17,8 @@
  * the fake server behind it are real.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { screen, fireEvent, act } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 const asset = {
   id: 'a2',
@@ -158,13 +159,13 @@ afterEach(() => {
 })
 
 describe('a new version waiting in the upload queue', () => {
-  it('directs new versions to Electron/Ingest without allocating an upload', () => {
+  it('does not offer video replacement or allocate an upload', () => {
     const { container } = renderPage()
-    fireEvent.click(screen.getByRole('button', { name: /new version/i }))
+    expect(screen.queryByRole('button', { name: /new version/i })).toBeNull()
     expect(container.querySelector('input[type="file"]')).toBeNull()
     expect(api.post).not.toHaveBeenCalled()
     expect(useUploadStore.getState().files).toEqual([])
-    expect(useUploadStore.getState().panelOpen).toBe(true)
+    expect(useUploadStore.getState().panelOpen).toBe(false)
     expect(screen.queryByText(QUEUED_LINE)).toBeNull()
     expect(refetchVersions).not.toHaveBeenCalled()
   })

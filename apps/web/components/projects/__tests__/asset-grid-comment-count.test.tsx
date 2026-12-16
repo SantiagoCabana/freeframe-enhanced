@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 import { AssetGrid } from '../asset-grid'
 import { CommentCountBadge } from '@/components/shared/comment-count-badge'
 import type { Asset } from '@/types'
@@ -70,10 +71,18 @@ describe('comment count on project thumbnails', () => {
     expect(screen.queryByTitle(/comments?$/)).toBeNull()
   })
 
-  it('is on the thumbnail, so it shows with the info row hidden too', () => {
+  it('keeps the information visible even if an old preference hid it', () => {
     mockViewState.showCardInfo = false
     render(<AssetGrid assets={[makeAsset(1, 2)]} projectId="p1" />)
     expect(screen.getByTitle('2 comments')).toBeTruthy()
+    expect(screen.getByText('Clip 1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clip 1 menu' })).toBeInTheDocument()
+  })
+
+  it('shows the duration from the asset version', () => {
+    const video = { ...makeAsset(1), latest_version: { files: [{ duration_seconds: 208 }] } }
+    render(<AssetGrid assets={[video]} projectId="p1" />)
+    expect(screen.getByText('03:28')).toBeInTheDocument()
   })
 
   it('is the badge the share grid uses', () => {

@@ -14,7 +14,8 @@
  * Everything but the page is replaced, as in drop-no-session.test.tsx.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 const project = { id: 'p1', name: 'Launch film', is_public: false }
 const asset = {
@@ -106,38 +107,29 @@ vi.mock('@/components/projects/share-create-dialog', () => ({ ShareCreateDialog:
 import ProjectDetailPage from '../page'
 import { ToastProvider } from '@/components/shared/toast'
 
-/** The right panel, found from the link in its last row. */
-function openRightPanel() {
+function renderLibrary() {
   render(
     <ToastProvider>
       <ProjectDetailPage />
     </ToastProvider>,
   )
   fireEvent.click(screen.getByText('select asset'))
-  const link = screen.getByText('Open in viewer to comment')
-  const panel = link.closest('.w-\\[360px\\]')
-  if (!panel) throw new Error('no right panel around the link')
-  return panel
 }
-
-const RESERVE = 'pb-[calc(3.5rem+env(safe-area-inset-bottom))]'
 
 beforeEach(() => {
   branding.poweredByFreeframe = true
 })
 
-describe('the project page right panel under the floating credit', () => {
-  it('keeps the badge corner clear while the badge is shown', () => {
-    const panel = openRightPanel()
-
-    expect(panel.className.split(/\s+/)).toContain(RESERVE)
+describe('the project library without a comments sidebar', () => {
+  it('does not show comments or fields after selecting an asset', () => {
+    renderLibrary()
+    expect(screen.queryByText('Open in viewer to comment')).toBeNull()
+    expect(screen.queryByText('Fields')).toBeNull()
   })
 
-  it('reserves nothing when "Powered by FreeFrame" is turned off', () => {
+  it('also stays hidden when the credit is turned off', () => {
     branding.poweredByFreeframe = false
-
-    const panel = openRightPanel()
-
-    expect(panel.className).not.toContain('safe-area-inset-bottom')
+    renderLibrary()
+    expect(screen.queryByText('Open in viewer to comment')).toBeNull()
   })
 })

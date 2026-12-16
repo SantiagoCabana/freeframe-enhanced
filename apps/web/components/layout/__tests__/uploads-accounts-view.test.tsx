@@ -8,7 +8,8 @@
  * changed.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, act } from '@testing-library/react'
+import { screen, act } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 // Leaving the Active tab switches on the panel's infinite scroll, which jsdom
 // has no implementation for.

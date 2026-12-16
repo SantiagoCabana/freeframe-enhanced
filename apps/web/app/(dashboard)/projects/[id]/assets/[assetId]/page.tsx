@@ -10,6 +10,8 @@ import { MobileCommentSheet, PEEK_PX, type SheetState } from '@/components/revie
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useMediaTransport } from '@/hooks/use-media-transport'
 import { ImageViewer } from '@/components/review/image-viewer'
+import { VideoDetails } from '@/components/projects/video-details'
+import { AssetTitleEditor } from '@/components/projects/asset-title-editor'
 import { AnnotationCanvas } from '@/components/review/annotation-canvas'
 import { AnnotationOverlay } from '@/components/review/annotation-overlay'
 import { CommentPanel } from '@/components/review/comment-panel'
@@ -59,7 +61,8 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
   const setLabel = useBreadcrumbStore((s) => s.setLabel)
   usePageTitle(asset?.name ?? null)
   const [annotationData, setAnnotationData] = useState<Record<string, unknown> | null>(null)
-  const [activeTab, setActiveTab] = useState<'comments' | 'fields'>('comments')
+  const [renamedAsset, setRenamedAsset] = useState<{ id: string; name: string } | null>(null)
+  const [activeTab, setActiveTab] = useState<'comments' | 'fields'>('fields')
   // Open on a desktop-width viewport, closed on a phone. A 360px sidebar on a
   // 390px screen left roughly 30px for the video (#331). The share screen has
   // always done this; the project page never did.
@@ -73,7 +76,7 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
   // the little height there is.
   const isWide = useMediaQuery('(min-width: 768px)')
   const isLandscape = useMediaQuery('(orientation: landscape)')
-  const useSheet = !isWide && !isLandscape
+  const useSheet = false
   const [sheetState, setSheetState] = useState<SheetState>('peek')
   const [sheetHeight, setSheetHeight] = useState(PEEK_PX)
   const { isPlaying, togglePlay, mediaRootRef } = useMediaTransport({ toggleVideo: togglePlayback })
@@ -168,6 +171,7 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
   )
   const currentMember = members?.find((m) => m.user_id === user?.id)
   const currentRole = currentMember?.role ?? 'viewer'
+  const displayName = asset && renamedAsset?.id === asset.id ? renamedAsset.name : asset?.name
   const canComment = currentRole !== 'viewer'
   // delete_comment lets a project owner remove anyone's comment.
   const canModerate = currentRole === 'owner'
@@ -359,9 +363,9 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
                   <Loader2 className="h-6 w-6 animate-spin text-accent" />
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-text-primary">Processing asset</p>
+                  <p className="text-sm font-medium text-text-primary">Video not ready</p>
                   <p className="text-xs text-text-tertiary mt-1">
-                    This may take a few minutes depending on file size.
+                    The upload may still be in progress in the desktop app.
                   </p>
                 </div>
               </>
@@ -373,7 +377,7 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
                 <div>
                   <p className="text-sm font-medium text-text-primary">Processing failed</p>
                   <p className="text-xs text-text-tertiary mt-1">
-                    Try uploading a new version of this asset.
+                    Prepare and upload a new version with the desktop app.
                   </p>
                 </div>
               </>
@@ -400,18 +404,8 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
         return (
           <VideoPlayer
             assetId={asset.id}
-            comments={comments}
+            comments={[]}
             className="flex-1 min-h-0"
-            overlay={
-              <>
-                <AnnotationOverlay key={focusedCommentId ?? 'none'} />
-                {isDrawingMode && (
-                  <AnnotationCanvas
-                    onSave={(data) => setAnnotationData(data)}
-                  />
-                )}
-              </>
-            }
           />
         )
       case 'audio':
@@ -448,40 +442,6 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
     }
   }
 
-  // The comment panel's pieces are defined once and rendered by either the
-  // desktop sidebar or the mobile sheet, so the two surfaces cannot drift.
-  const panelTabs = (
-    <>
-      {/* Tabs (Frame.io pill style) */}
-      <div className="px-4 pt-3 pb-2 shrink-0">
-        <div className="flex items-center bg-bg-tertiary rounded-lg p-0.5">
-          <button
-            onClick={() => setActiveTab('comments')}
-            className={cn(
-              'flex-1 py-1.5 text-[13px] font-medium rounded-md transition-all',
-              activeTab === 'comments'
-                ? 'bg-bg-hover text-text-primary shadow-sm'
-                : 'text-text-tertiary hover:text-text-secondary',
-            )}
-          >
-            Comments
-          </button>
-          <button
-            onClick={() => setActiveTab('fields')}
-            className={cn(
-              'flex-1 py-1.5 text-[13px] font-medium rounded-md transition-all',
-              activeTab === 'fields'
-                ? 'bg-bg-hover text-text-primary shadow-sm'
-                : 'text-text-tertiary hover:text-text-secondary',
-            )}
-          >
-            Fields
-          </button>
-        </div>
-      </div>
-    </>
-  )
-
   const commentPanelNode = (
     <CommentPanel
       comments={comments as any}
@@ -508,44 +468,17 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
 
   const fieldsBody = (
     <div className="flex-1 overflow-y-auto p-4 space-y-4">
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-text-tertiary">Name</span>
-          <span className="text-xs text-text-primary font-medium truncate ml-4">{asset.name}</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-text-tertiary">Type</span>
-          <span className="text-xs text-text-primary capitalize">{asset.asset_type.replace('_', ' ')}</span>
-        </div>
-        {currentVersion && (
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-text-tertiary">Version</span>
-            <span className="text-xs text-text-primary">v{currentVersion.version_number}</span>
-          </div>
-        )}
-        {currentVersion && (
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-text-tertiary">Processing</span>
-            <span className={cn(
-              'text-xs capitalize',
-              currentVersion.processing_status === 'ready' && 'text-status-success',
-              currentVersion.processing_status === 'processing' && 'text-status-warning',
-              currentVersion.processing_status === 'failed' && 'text-status-error',
-              currentVersion.processing_status === 'uploading' && 'text-text-tertiary',
-            )}>
-              {currentVersion.processing_status}
-            </span>
-          </div>
-        )}
-      </div>
+      <section aria-label="Compartir" className="space-y-3">
+        <ShareDialog assetId={asset.id} assetName={displayName || asset.name} projectId={projectId} asset={asset} classroomIntegration={asset.asset_type === 'video'} canEdit={currentRole === 'owner' || currentRole === 'editor'} inline />
+      </section>
     </div>
   )
 
 
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
-      {/* ─── Top bar (Frame.io style) ──────────────────────────────────── */}
-      <div className="flex items-center justify-between border-b border-border px-3 h-12 bg-bg-secondary shrink-0">
+      {/* Navigation and actions remain available independently of the player. */}
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-bg-primary px-4">
         {/* Left: back + breadcrumb. The name is the first thing the bar gives
             up; `min-w-7` keeps the back arrow, which at zero width spilled out
             into the centre group and had the navigator drawn over it. */}
@@ -566,9 +499,9 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
               gives up when the window is narrow. */}
           <span
             className="text-[13px] text-text-primary font-medium truncate"
-            title={asset.name}
+            title={displayName}
           >
-            {asset.name}
+            {displayName}
           </span>
         </div>
 
@@ -654,15 +587,7 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
               Compare
             </button>
           )}
-          <button
-            onClick={() => addDropNote('Prepare and upload new versions with Electron/Ingest.')}
-            className="inline-flex items-center gap-1.5 rounded-md px-2.5 h-8 text-xs font-medium border border-border text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
-            title="New versions are uploaded with Electron/Ingest"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            New Version
-          </button>
-          <ShareDialog assetId={asset.id} assetName={asset.name} projectId={projectId} asset={asset} />
+          {(currentRole === 'owner' || currentRole === 'editor') && <AssetTitleEditor assetId={asset.id} name={displayName || asset.name} onSaved={(name) => setRenamedAsset({ id: asset.id, name })} />}
           <button
             // When the sheet is the comment surface, this button drives the
             // sheet. Toggling `sidebarOpen` there would do nothing visible,
@@ -694,12 +619,12 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
           is opaque and present in every state, sits on those controls. */}
       <div
         ref={reviewRootRef}
-        className={cn("relative flex flex-1 overflow-hidden min-h-0", useSheet && "pb-14")}
+        className={cn("relative flex min-h-0 flex-1 overflow-hidden bg-bg-primary", useSheet && "pb-14")}
       >
         {/* Left: viewer column */}
         <div
           ref={mediaRootRef}
-          className="flex-1 flex flex-col bg-bg-primary overflow-hidden min-w-0"
+          className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-bg-primary md:p-4"
         >
           {/* What a New Version is waiting for, over the media and not over the
               comments beside it. A zero-height anchor rather than a row or a
@@ -723,7 +648,10 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
             </div>
           </div>
           {/* Media viewer */}
-          {renderMediaViewer()}
+          <div className="flex h-full min-h-[320px] w-full shrink-0 flex-col">
+            {renderMediaViewer()}
+          </div>
+          <VideoDetails key={asset.id} asset={asset} version={currentVersion ?? null} canEdit={currentRole === 'owner' || currentRole === 'editor'} />
         </div>
 
         {/* Right: comments sidebar. Above `md`, and on a landscape phone where
@@ -731,17 +659,9 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
             Below that the same nodes go into MobileCommentSheet instead, so the
             panel keeps the video in view rather than covering it. */}
         {sidebarOpen && !useSheet && (
-          <div className="w-full md:w-[360px] absolute inset-y-0 right-0 z-20 md:static md:inset-auto max-md:landscape:static max-md:landscape:inset-auto max-md:landscape:w-[45%] max-md:landscape:max-w-[360px] flex flex-col border-l-0 md:border-l max-md:landscape:border-l border-border bg-bg-secondary shrink-0 animate-in slide-in-from-right-2 duration-150">
-            {panelTabs}
+          <div className="w-full md:w-[380px] absolute inset-y-0 right-0 z-20 md:static md:inset-auto max-md:landscape:static max-md:landscape:inset-auto max-md:landscape:w-[45%] max-md:landscape:max-w-[380px] flex flex-col border-l-0 md:border-l max-md:landscape:border-l border-border bg-bg-secondary shrink-0">
             <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              {activeTab === 'comments' ? (
-                <>
-                  {commentPanelNode}
-                  {commentInputNode}
-                </>
-              ) : (
-                fieldsBody
-              )}
+              {fieldsBody}
             </div>
           </div>
         )}
@@ -765,7 +685,6 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
           lockedToCompose={isDrawingMode}
           composer={activeTab === 'comments' ? commentInputNode : undefined}
         >
-          {panelTabs}
           {activeTab === 'comments' ? commentPanelNode : fieldsBody}
         </MobileCommentSheet>
       )}

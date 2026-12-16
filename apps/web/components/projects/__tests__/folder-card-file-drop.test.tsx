@@ -7,7 +7,8 @@
  * "The file changed or was moved after it was added".
  */
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 vi.mock('swr', () => ({ default: () => ({ data: [] }) }))
 
@@ -19,9 +20,15 @@ import { folderDrop, droppedPaths } from '@/test/folder-drop'
 const folder = { id: 'cuts', name: 'Cuts', project_id: 'p1', parent_id: null, item_count: 0 } as unknown as Folder
 
 describe('a file drop on a folder card', () => {
+  it.each([['landscape', 'aspect-video'], ['square', 'aspect-square'], ['portrait', 'aspect-[3/4]']] as const)(
+    'uses the selected %s aspect ratio for folder previews', (aspectRatio, expected) => {
+      const { container } = render(<FolderCard folder={folder} aspectRatio={aspectRatio} />)
+      expect(container.querySelector(`.${CSS.escape(expected)}`)).toBeInTheDocument()
+    },
+  )
   it('reads a dropped folder during the drop event and hands it on for this folder', async () => {
     const onDropFiles = vi.fn()
-    render(<FolderCard folder={folder} onOpen={() => {}} onDropFiles={onDropFiles} />)
+    render(<FolderCard folder={folder} onDropFiles={onDropFiles} />)
     const drop = folderDrop('Shoot', ['a.mov', 'b.wav'])
 
     fireEvent.drop(screen.getByText('Cuts'), { dataTransfer: drop.dataTransfer })
@@ -37,7 +44,7 @@ describe('a file drop on a folder card', () => {
 
   it('hands on loose files as they are', async () => {
     const onDropFiles = vi.fn()
-    render(<FolderCard folder={folder} onOpen={() => {}} onDropFiles={onDropFiles} />)
+    render(<FolderCard folder={folder} onDropFiles={onDropFiles} />)
     const file = new File(['x'], 'a.mov', { type: 'video/quicktime' })
 
     fireEvent.drop(screen.getByText('Cuts'), { dataTransfer: { types: ['Files'], files: [file], dropEffect: 'none' } })

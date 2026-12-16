@@ -1,13 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render as baseRender, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { NextIntlClientProvider } from 'next-intl'
+import messages from '@/messages/es.json'
+import englishMessages from '@/messages/en.json'
+import type { ReactElement } from 'react'
 import type { ShareLinkListItem } from '@/types'
 
 const post = vi.fn()
+const patch = vi.fn()
+const mutateDetails = vi.fn()
 const copyToClipboard = vi.fn()
 const mutateShareLinks = vi.fn()
 const useShareLinks = vi.fn()
 
-vi.mock('@/lib/api', () => ({ api: { post: (...a: unknown[]) => post(...a) } }))
+vi.mock('@/lib/api', () => ({ api: { post: (...a: unknown[]) => post(...a), patch: (...a: unknown[]) => patch(...a) } }))
+vi.mock('swr', () => ({ default: (key: string | null) => key ? { data: { allow_download: false, permission: 'view' }, mutate: mutateDetails } : {} }))
 vi.mock('@/lib/utils', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/utils')>()),
   copyToClipboard: (...a: unknown[]) => copyToClipboard(...a),
@@ -18,6 +25,10 @@ vi.mock('@/hooks/use-share-links', () => ({
 vi.mock('@/components/projects/share-create-dialog', () => ({ ShareCreateDialog: () => null }))
 
 import { ShareDialog } from '../share-dialog'
+
+function render(ui: ReactElement) {
+  return baseRender(<NextIntlClientProvider locale="es" messages={messages}>{ui}</NextIntlClientProvider>)
+}
 
 function link(title: string, contains_asset: ShareLinkListItem['contains_asset']): ShareLinkListItem {
   return {
@@ -44,13 +55,15 @@ const links = [
   link('Other video', null),
 ]
 
-function open() {
-  render(<ShareDialog assetId="asset-1" assetName="trailer.mp4" projectId="proj-1" />)
+function open(classroomIntegration = false) {
+  render(<ShareDialog assetId="asset-1" assetName="trailer.mp4" projectId="proj-1" classroomIntegration={classroomIntegration} />)
   fireEvent.click(screen.getByRole('button', { name: /^share$/i }))
 }
 
 beforeEach(() => {
   post.mockReset()
+  patch.mockReset().mockResolvedValue({ allow_download: true, permission: 'view' })
+  mutateDetails.mockReset().mockResolvedValue(undefined)
   copyToClipboard.mockReset().mockResolvedValue(true)
   mutateShareLinks.mockReset()
   useShareLinks.mockReset().mockReturnValue({ shareLinks: links, isLoading: false, mutateShareLinks })
@@ -122,6 +135,59 @@ describe('ShareDialog on an asset (#470)', () => {
     )
     expect(post).not.toHaveBeenCalled()
     expect(await screen.findByText('Copied')).toBeInTheDocument()
+  })
+
+  it('copies HTML for direct links, not indirect or inactive links', async () => {
+    useShareLinks.mockReturnValue({ shareLinks: [...links, { ...link('Disabled', 'direct'), is_enabled: false }], isLoading: false, mutateShareLinks })
+    open(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar código para incrustar Trailer cut' }))
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith(expect.stringContaining('<video\n  controls\n  playsinline')))
+    expect(screen.queryByRole('button', { name: 'Copiar código para incrustar Whole project' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Copiar código para incrustar Disabled' })).toBeNull()
+    expect(await screen.findByText('Copiado')).toBeInTheDocument()
+  })
+
+  it('shows sharing and copies the displayed embed code', async () => {
+    render(<ShareDialog assetId="asset-1" projectId="proj-1" classroomIntegration inline />)
+    expect(screen.getByLabelText('Vínculo')).toHaveValue(`${window.location.origin}/share/tok-Trailer cut`)
+    expect(screen.getByRole('button', { name: 'Copiar código HTML' })).toBeInTheDocument()
+    const code = screen.getByRole('textbox', { name: 'Código HTML para incrustar' }) as HTMLTextAreaElement
+    expect(code).toHaveAttribute('readonly')
+    expect(code.value).toContain('<video\n  controls\n  playsinline')
+    expect(screen.queryByText(/El código usa localhost/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar código HTML' }))
+    await waitFor(() => expect(copyToClipboard).toHaveBeenCalledWith(code.value))
+    expect(screen.queryByText('Whole project')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^share$/i })).toBeNull()
+  })
+
+  it('shows embedding controls in English when selected', () => {
+    baseRender(<NextIntlClientProvider locale="en" messages={englishMessages}><ShareDialog assetId="asset-1" projectId="proj-1" classroomIntegration inline /></NextIntlClientProvider>)
+    expect(screen.getByRole('heading', { name: 'Embed video' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'HTML embed code' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy HTML code' })).toBeInTheDocument()
+  })
+
+  it('warns when older direct links exist and does not offer another', () => {
+    useShareLinks.mockReturnValue({ shareLinks: [links[0], link('Older', 'direct')], isLoading: false, mutateShareLinks })
+    render(<ShareDialog assetId="asset-1" projectId="proj-1" inline canEdit />)
+    expect(screen.getByText(/Existen otros enlaces anteriores/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Crear enlace' })).toBeNull()
+  })
+
+  it('updates download and comment permissions on the displayed link', async () => {
+    render(<ShareDialog assetId="asset-1" projectId="proj-1" classroomIntegration inline canEdit />)
+    fireEvent.click(screen.getByRole('switch', { name: 'Descargas' }))
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/share/tok-Trailer cut', { allow_download: true }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Comentarios' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('switch', { name: 'Comentarios' }))
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/share/tok-Trailer cut', { permission: 'comment' }))
+  })
+
+  it('does not allow viewers to change permissions', () => {
+    render(<ShareDialog assetId="asset-1" projectId="proj-1" inline />)
+    expect(screen.getByRole('switch', { name: 'Descargas' })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: 'Comentarios' })).toBeDisabled()
   })
 
   it('reports success only when the API says the asset was added', async () => {

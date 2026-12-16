@@ -1,18 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 import { getGradientForProject } from '@/lib/gradient-utils'
 import type { Project } from '@/types'
+import { NextIntlClientProvider } from 'next-intl'
+import spanish from '@/messages/es.json'
 
 // The list view drew one purple gradient for every project, where the grid
 // shows each project's poster or its own gradient. Both now show the same.
 
-const { viewState, projects } = vi.hoisted(() => ({
+const { viewState, projects, videos } = vi.hoisted(() => ({
   viewState: { layout: 'list' as 'grid' | 'list' },
   projects: [] as Project[],
+  videos: [] as { id: string; project_id: string; name: string; asset_type: 'video'; created_by: string; created_at: string; thumbnail_url: string | null; latest_version?: { files: { duration_seconds: number }[] } }[],
 }))
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('swr', () => ({ default: () => ({ data: projects, isLoading: false, mutate: vi.fn() }) }))
+vi.mock('swr', () => ({ default: (key: string | null) => ({ data: key === '/projects' ? projects : key?.startsWith('/me/assets?') ? videos : [], isLoading: false, mutate: vi.fn() }) }))
 vi.mock('@/lib/api', () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }))
 vi.mock('@/hooks/use-page-title', () => ({ usePageTitle: () => undefined }))
 vi.mock('@/hooks/use-projects-view-ready', () => ({ useProjectsViewReady: () => true }))
@@ -59,6 +63,7 @@ function pictures() {
 }
 
 beforeEach(() => {
+  videos.length = 0
   projects.length = 0
   projects.push(
     project('11111111-aaaa', 'Alpha', 'https://cdn/alpha.jpg'),
@@ -68,6 +73,38 @@ beforeEach(() => {
 })
 
 describe('project pictures in the list view', () => {
+  it('shows the library and project controls in Spanish', () => {
+    render(<NextIntlClientProvider locale="es" messages={spanish}><ProjectsPage /></NextIntlClientProvider>)
+    expect(screen.getByRole('heading', { name: 'Mi biblioteca' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Mis proyectos' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Nuevo proyecto' }).length).toBeGreaterThan(0)
+  })
+  it('shows recent videos before projects with links to their detail pages', () => {
+    videos.push({ id: 'v1', project_id: 'p1', name: 'Recent lesson', asset_type: 'video', created_by: 'other', created_at: '2026-01-01', thumbnail_url: null })
+    render(<ProjectsPage />)
+    expect(screen.getByRole('link', { name: 'Recent lesson' })).toBeInTheDocument()
+    expect(screen.getByText('Recent videos').compareDocumentPosition(screen.getByText('My Projects')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('keeps recent videos in a compact strip and moves it with the arrows', () => {
+    for (let i = 1; i <= 5; i++) videos.push({ id: `v${i}`, project_id: 'p1', name: `Lesson ${i}`, asset_type: 'video', created_by: 'other', created_at: '2026-01-01', thumbnail_url: null })
+    render(<ProjectsPage />)
+    expect(screen.getByRole('button', { name: 'Previous videos' })).toBeDisabled()
+    expect(screen.getByText('Lesson 5')).toBeInTheDocument()
+    const strip = screen.getByRole('link', { name: 'Lesson 1' }).parentElement!
+    const scrollBy = vi.fn()
+    Object.defineProperties(strip, { clientWidth: { value: 400 }, scrollWidth: { value: 1000 }, scrollBy: { value: scrollBy } })
+    fireEvent.scroll(strip)
+    fireEvent.click(screen.getByRole('button', { name: 'Next videos' }))
+    expect(scrollBy).toHaveBeenCalledWith({ left: 400, behavior: 'smooth' })
+  })
+  it('uses the library video card with duration and menu', () => {
+    videos.push({ id: 'v1', project_id: 'p1', name: 'Lesson', asset_type: 'video', created_by: 'other', created_at: '2026-12-16T12:00:00Z', thumbnail_url: null, latest_version: { files: [{ duration_seconds: 208 }] } })
+    render(<ProjectsPage />)
+    expect(screen.getByText('December 16, 2026')).toBeInTheDocument()
+    expect(screen.getByText('03:28')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Lesson menu' })).toBeInTheDocument()
+  })
   it('show the poster where there is one', () => {
     viewState.layout = 'list'
     render(<ProjectsPage />)

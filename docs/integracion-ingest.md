@@ -15,6 +15,12 @@ pero no se decodifica el vídeo ni se garantiza que los objetos sigan inmutables
 La prueba local con S3 confirmó que una URL anterior puede sobrescribir un objeto
 después de finalizar: esta opción no es apta para clientes no confiables.
 
+La web dispone de una ruta separada para subir portadas JPEG, PNG o WebP (máximo
+10 MB y 20 millones de píxeles). La API exige permisos de editor, valida y convierte
+la imagen a JPEG y conserva el historial; no habilita firmas PUT directas. Si una
+confirmación de base de datos falla de forma ambigua puede quedar un objeto huérfano;
+no se borra automáticamente para evitar eliminar una portada que sí se haya guardado.
+
 Las purgas de assets, carpetas y proyectos, y la eliminación de huérfanos aún no
 están integradas. El sidecar anterior puede haber marcado elementos como purgados
 retrocediendo su fecha de eliminación; esa fecha no demuestra que sus objetos hayan

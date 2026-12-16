@@ -29,6 +29,7 @@ PyJWT==2.15.1
 cryptography==50.0.2
 bcrypt==4.3.0
 python-multipart==0.0.32
+Pillow==12.1.1
 boto3==1.43.122
 # Pinned transitive: boto3 allows any botocore in >=1.43.56,<1.44.0, and botocore
 # is where S3 request signing lives. Silent botocore moves have broken S3

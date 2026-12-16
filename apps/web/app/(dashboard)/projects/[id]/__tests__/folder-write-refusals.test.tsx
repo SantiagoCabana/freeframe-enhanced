@@ -10,7 +10,8 @@
  * Everything but the page, the name dialog and the toasts is replaced.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 const project = { id: 'p1', name: 'Launch film', is_public: false }
 
@@ -84,7 +85,7 @@ vi.mock('@/lib/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api')>()),
   api: { get: vi.fn().mockResolvedValue([]), post: vi.fn(), patch: vi.fn() },
 }))
-vi.mock('@/components/projects/asset-grid', () => ({ AssetGrid: () => null }))
+vi.mock('@/components/projects/asset-grid', () => ({ AssetGrid: ({ actions, onFolderRename, onDropToFolder }: { actions: React.ReactNode; onFolderRename: (id: string, name: string) => void; onDropToFolder: (id: string, assets: string[], folders: string[]) => void }) => <>{actions}<button onClick={() => onFolderRename('f-sel', 'Dailies')}>Rename Selects to Dailies</button><button onClick={() => onDropToFolder('f-a', [], ['f-dai', 'f-sel'])}>Drop two folders into A</button></> }))
 vi.mock('@/components/review/comment-panel', () => ({ CommentPanel: () => null }))
 // The tree stands in as the controls these tests need from it.
 vi.mock('@/components/projects/folder-tree', () => ({
@@ -114,6 +115,7 @@ vi.mock('@/components/projects/share-create-dialog', () => ({ ShareCreateDialog:
 import ProjectDetailPage from '../page'
 import { ToastProvider } from '@/components/shared/toast'
 import { ApiError } from '@/lib/api'
+import userEvent from '@testing-library/user-event'
 
 function renderPage() {
   render(
@@ -148,7 +150,8 @@ describe('folder writes the server refuses', () => {
       new ApiError(409, "A folder named 'Dailies' already exists here"),
     )
     renderPage()
-    fireEvent.click(screen.getByText('Recently Deleted'))
+    await userEvent.click(screen.getByRole('button', { name: 'Project menu' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Recently Deleted' }))
 
     fireEvent.click(restoreButtonFor('Dailies'))
 
@@ -159,7 +162,8 @@ describe('folder writes the server refuses', () => {
   it('restoring an asset the purge removed shows the server message', async () => {
     folders.restoreAsset.mockRejectedValue(new ApiError(404, 'Deleted asset not found'))
     renderPage()
-    fireEvent.click(screen.getByText('Recently Deleted'))
+    await userEvent.click(screen.getByRole('button', { name: 'Project menu' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Recently Deleted' }))
 
     fireEvent.click(restoreButtonFor('clip.mov'))
 
@@ -169,7 +173,8 @@ describe('folder writes the server refuses', () => {
   it('a refusal with no server message still says the folder was not restored', async () => {
     folders.restoreFolder.mockRejectedValue(new TypeError('Failed to fetch'))
     renderPage()
-    fireEvent.click(screen.getByText('Recently Deleted'))
+    await userEvent.click(screen.getByRole('button', { name: 'Project menu' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Recently Deleted' }))
 
     fireEvent.click(restoreButtonFor('Dailies'))
 
@@ -181,7 +186,7 @@ describe('folder writes the server refuses', () => {
       new ApiError(409, "A folder named 'Dailies' already exists here"),
     )
     renderPage()
-    fireEvent.click(screen.getByTitle('New folder'))
+    fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
 
     fireEvent.change(screen.getByPlaceholderText('Folder name'), { target: { value: 'Dailies' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))

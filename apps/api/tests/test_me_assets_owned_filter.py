@@ -54,6 +54,18 @@ def _names(rows):
     return sorted(r.name for r in rows)
 
 
+def test_asset_type_filters_before_limit(real_db):
+    from apps.api.models.asset import Asset, AssetType
+    from apps.api.routers.me import list_my_assets
+
+    caller, _, project, asset = _seed(real_db)
+    asset(caller, "video")
+    real_db.add(Asset(project_id=project.id, name="image", asset_type=AssetType.image, created_by=caller.id))
+    real_db.flush()
+    rows = list_my_assets(filter=None, q=None, skip=0, limit=1, db=real_db, current_user=caller, asset_type=AssetType.video)
+    assert _names(rows) == ["video"]
+
+
 def test_owned_returns_only_what_the_caller_created(real_db):
     """The bug itself: unfiltered, a member sees the whole project."""
     from apps.api.routers.me import list_my_assets

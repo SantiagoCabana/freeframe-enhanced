@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 import { AssetGrid } from '../asset-grid'
 import type { Asset, Folder } from '@/types'
 
@@ -58,6 +59,27 @@ const folders = [
   { ...folder, id: 'f2', name: 'B-roll' } as Folder,
   { ...folder, id: 'f3', name: 'Music' } as Folder,
 ]
+
+it('opens a folder with one click and with Enter', () => {
+  const onFolderOpen = vi.fn()
+  render(<AssetGrid assets={assets} projectId="p1" folders={[folder]} onFolderOpen={onFolderOpen} />)
+  fireEvent.click(screen.getByText('Selects'))
+  expect(onFolderOpen).toHaveBeenCalledTimes(1)
+  expect(onFolderOpen).toHaveBeenCalledWith(folder)
+  fireEvent.keyDown(screen.getByRole('link', { name: 'Selects' }), { key: 'Enter' })
+  expect(onFolderOpen).toHaveBeenCalledTimes(2)
+})
+
+it('places folders and videos in one unframed grid without type headings', () => {
+  render(<AssetGrid assets={assets} projectId="p1" folders={[folder]} onFolderOpen={vi.fn()} onAssetOpen={vi.fn()} />)
+  const contents = screen.getByRole('region', { name: 'Library contents' })
+  const folderCard = screen.getByText('Selects').closest('.group\\/folder')
+  const assetCard = screen.getByText('Clip 1').closest('[role="link"]')
+  expect(folderCard?.parentElement).toBe(contents)
+  expect(assetCard?.parentElement).toBe(contents)
+  expect(contents).not.toHaveClass('border')
+  expect(screen.queryByText(/^[0-9]+ (Folders?|Assets?)$/)).not.toBeInTheDocument()
+})
 
 /** The bulk action bar's count, or 0 when it isn't showing. */
 function selectedCount(): number {

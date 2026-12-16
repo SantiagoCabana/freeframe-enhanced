@@ -8,7 +8,12 @@
  * open at once would put one squarely over the other.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render as baseRender, screen, fireEvent } from '@testing-library/react'
+import { NextIntlClientProvider } from 'next-intl'
+import messages from '@/messages/en.json'
+import type { ReactElement } from 'react'
+
+const render = (element: ReactElement) => baseRender(<NextIntlClientProvider locale="en" messages={messages}>{element}</NextIntlClientProvider>)
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/projects/p1' }))
 const { stable } = vi.hoisted(() => ({
@@ -53,7 +58,7 @@ describe('the rail with the uploads panel open', () => {
   it('a nav link closes the panel as it navigates', () => {
     render(<Sidebar collapsed onToggle={() => {}} />)
 
-    fireEvent.click(screen.getByTitle('Projects'))
+    fireEvent.click(screen.getByTitle('My library'))
 
     expect(useUploadStore.getState().panelOpen).toBe(false)
   })

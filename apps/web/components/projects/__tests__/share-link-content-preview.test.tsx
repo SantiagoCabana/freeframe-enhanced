@@ -91,7 +91,7 @@ describe('ShareLinkContent preview', () => {
     await assetsShown()
     const cls = classes(container)
     expect(cls).toContain('grid-cols-3')
-    expect(cls).toContain('aspect-[16/10]')
+    expect(cls).toContain('aspect-video')
     // created_at desc: Zeta (newer) precedes Alpha.
     const zeta = screen.getByText('Zeta.png')
     const alpha = screen.getByText('Alpha.png')

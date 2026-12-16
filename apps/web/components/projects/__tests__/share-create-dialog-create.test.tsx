@@ -14,6 +14,7 @@ vi.mock('@/lib/api', () => ({
 
 import { ShareCreateDialog } from '../share-create-dialog'
 import { DEFAULT_SHARE_APPEARANCE } from '../share-appearance-fields'
+import type { AssetResponse } from '@/types'
 
 // 2026-10-20 in New York (EDT, UTC-4) ends at 03:59:59.999 UTC on the 21st.
 const NY_END_OF_OCT_20 = '2026-10-21T03:59:59.999Z'
@@ -65,6 +66,25 @@ describe('ShareCreateDialog creating a link', () => {
     renderDialog([{ type: 'asset', id: 'a1', name: 'clip.mp4' }])
     pickExpiryAndCreate('2026-10-20')
     await waitFor(() => expect(sentExpiries()).toEqual([NY_END_OF_OCT_20]))
+  })
+
+  it('refuses a second direct video link without changing existing links', async () => {
+    get.mockResolvedValueOnce([{ share_type: 'asset', contains_asset: 'direct' }])
+    render(<ShareCreateDialog open onOpenChange={() => {}} projectId="p1" currentFolderId={null}
+      assets={[{ id: 'a1', name: 'clip', asset_type: 'video' } as AssetResponse]} folders={[]}
+      preselectedItem={{ type: 'asset', id: 'a1', name: 'clip' }} onShareCreated={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(await screen.findByText(/ya tiene un enlace directo/i)).toBeInTheDocument()
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('creates a direct video link when none exists', async () => {
+    get.mockResolvedValueOnce([])
+    render(<ShareCreateDialog open onOpenChange={() => {}} projectId="p1" currentFolderId={null}
+      assets={[{ id: 'a1', name: 'clip', asset_type: 'video' } as AssetResponse]} folders={[]}
+      preselectedItem={{ type: 'asset', id: 'a1', name: 'clip' }} onShareCreated={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/assets/a1/share', expect.any(Object)))
   })
 
   it('a multi-item link expires at the end of the picked day, local time', async () => {

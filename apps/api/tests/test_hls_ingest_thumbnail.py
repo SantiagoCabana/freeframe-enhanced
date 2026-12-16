@@ -1,10 +1,12 @@
 import uuid
 import importlib
+import io
 from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from apps.api.database import get_db
 from apps.api.middleware.auth import get_current_user
@@ -51,6 +53,36 @@ def test_thumbnail_signing_disabled_by_default(scenario, monkeypatch):
     monkeypatch.setattr(thumbs.settings, "hls_ingest_allow_unsafe_put", False)
     assert client.post(f"/hls-ingest/assets/{asset.id}/thumbnail/presign", json={}).status_code == 503
     storage.generate_presigned_url.assert_not_called()
+
+
+def test_safe_thumbnail_upload_preserves_history(scenario, monkeypatch):
+    client, _, db, asset, _, media, _, _, _ = scenario
+    monkeypatch.setattr(thumbs.settings, "hls_ingest_allow_unsafe_put", False)
+    put = MagicMock()
+    monkeypatch.setattr(thumbs.s3_service, "put_object", put)
+    image = io.BytesIO()
+    Image.new("RGB", (20, 10), "red").save(image, "PNG")
+    path = f"/hls-ingest/assets/{asset.id}/thumbnail"
+    response = client.post(path + "/upload", files={"file": ("cover.png", image.getvalue(), "image/png")})
+    assert response.status_code == 200
+    assert put.call_args.kwargs["content_type"] == "image/jpeg"
+    assert put.call_args.args[1].startswith(b"\xff\xd8\xff")
+    db.refresh(media)
+    assert media.s3_key_thumbnail == response.json()["thumbnail_key"]
+    history = client.get(path + "/history").json()["thumbnails"]
+    assert len(history) == 2 and sum(item["is_active"] for item in history) == 1
+
+
+def test_safe_thumbnail_upload_rejects_invalid_and_unauthorized(scenario, monkeypatch):
+    client, app, _, asset, _, _, reviewer, _, _ = scenario
+    put = MagicMock()
+    monkeypatch.setattr(thumbs.s3_service, "put_object", put)
+    path = f"/hls-ingest/assets/{asset.id}/thumbnail/upload"
+    assert client.post(path, files={"file": ("bad.jpg", b"not an image", "image/jpeg")}).status_code == 400
+    assert client.post(path, files={"file": ("large.jpg", b"x" * (thumbs.MAX_BYTES + 1), "image/jpeg")}).status_code == 413
+    app.dependency_overrides[get_current_user] = lambda: reviewer
+    assert client.post(path, files={"file": ("bad.jpg", b"x", "image/jpeg")}).status_code == 403
+    put.assert_not_called()
 
 
 def test_thumbnail_flow_and_retry(scenario):

@@ -663,7 +663,7 @@ export function ShareLinkContent({
       ? "aspect-square"
       : appearance.aspect_ratio === "portrait"
         ? "aspect-[3/4]"
-        : "aspect-[16/10]";
+        : "aspect-video";
   const thumbnailScale = appearance.thumbnail_scale ?? "fill";
   const showCardInfo = appearance.show_card_info !== false;
 

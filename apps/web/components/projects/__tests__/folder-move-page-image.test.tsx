@@ -8,7 +8,8 @@
  * never fired and the asset did not move.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 vi.mock('swr', () => ({ default: () => ({ data: [] }) }))
 
@@ -47,7 +48,7 @@ describe('dragging an asset by its thumbnail onto a folder', () => {
     const onDropItems = vi.fn()
     render(
       <Shell>
-        <FolderCard folder={folder} onOpen={() => {}} onDropItems={onDropItems} onDropFiles={vi.fn()} />
+        <FolderCard folder={folder} onDropItems={onDropItems} onDropFiles={vi.fn()} />
       </Shell>,
     )
     window.dispatchEvent(new Event('dragstart'))

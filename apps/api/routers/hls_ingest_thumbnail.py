@@ -1,7 +1,10 @@
 """Desktop ingest thumbnail protocol."""
 import uuid
+import io
+import warnings
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -20,6 +23,7 @@ router = APIRouter(prefix="/hls-ingest", tags=["hls-ingest"])
 MAX_BYTES = 10 * 1024 * 1024
 EXPIRES = 6 * 3600
 CACHE_CONTROL = "max-age=86400"
+MAX_PIXELS = 20_000_000
 
 
 class CompleteBody(BaseModel):
@@ -110,6 +114,10 @@ def complete(asset_id: uuid.UUID, body: CompleteBody, db: Session = Depends(get_
         raise HTTPException(409, "thumbnail.jpg not found in storage")
     if size > MAX_BYTES:
         raise HTTPException(413, "Thumbnail exceeds the 10 MB limit")
+    return _save_thumbnail(db, asset, version, media, body, key, size)
+
+
+def _save_thumbnail(db, asset, version, media, body, key, size):
     existing = db.query(Thumbnail).filter(Thumbnail.id == body.thumbnail_id).first()
     if existing and (existing.asset_id != asset.id or existing.object_key != key):
         raise HTTPException(409, "Thumbnail ID already in use")
@@ -133,6 +141,39 @@ def complete(asset_id: uuid.UUID, body: CompleteBody, db: Session = Depends(get_
     db.commit()
     return {"asset_id": asset.id, "version_id": version.id, "thumbnail_id": body.thumbnail_id,
             "thumbnail_key": key, "size_bytes": size}
+
+
+@router.post("/assets/{asset_id}/thumbnail/upload")
+async def upload_thumbnail(asset_id: uuid.UUID, file: UploadFile = File(...),
+                           db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    asset, version, media = _target(db, asset_id, user)
+    data = await file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "Thumbnail exceeds the 10 MB limit")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as image:
+                if image.width * image.height > MAX_PIXELS:
+                    raise HTTPException(413, "Image dimensions are too large")
+                image = ImageOps.exif_transpose(image).convert("RGB")
+                output = io.BytesIO()
+                image.save(output, format="JPEG", quality=85)
+        encoded = output.getvalue()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+        raise HTTPException(400, "Invalid JPEG, PNG or WebP image")
+    if len(encoded) > MAX_BYTES:
+        raise HTTPException(413, "Processed thumbnail exceeds the 10 MB limit")
+    thumbnail_id = uuid.uuid4()
+    key = _key(asset, version, thumbnail_id)
+    s3_service.put_object(key, encoded, content_type="image/jpeg", cache_control=CACHE_CONTROL, media=True)
+    try:
+        return _save_thumbnail(db, asset, version, media,
+                               CompleteBody(version_id=version.id, thumbnail_id=thumbnail_id), key, len(encoded))
+    except Exception:
+        db.rollback()
+        # A commit failure can be ambiguous; keep the object rather than risk deleting an active cover.
+        raise
 
 
 @router.get("/assets/{asset_id}/thumbnail/history")

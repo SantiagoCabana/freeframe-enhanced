@@ -9,7 +9,8 @@
  * opens on that version instead of the newest.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 const { v1, v2, asset, replace, nav, providerProps, overlayProps } = vi.hoisted(() => {
   const v1 = { id: 'v1', version_number: 1, processing_status: 'ready' }

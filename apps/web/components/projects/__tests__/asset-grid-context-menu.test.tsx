@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 import userEvent from '@testing-library/user-event'
 import { AssetGrid } from '../asset-grid'
 import type { Asset, DownloadOption, Folder } from '@/types'
