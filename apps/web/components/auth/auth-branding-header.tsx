@@ -23,23 +23,23 @@ export function AuthBrandingHeader() {
   React.useEffect(() => setLogoErrored(false), [displayLogo])
 
   return (
-    <div className="relative mb-8 text-center">
+    <div className="relative flex items-center gap-3">
       {displayLogo && !logoErrored ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={displayLogo}
           alt={orgName}
-          className="h-12 mx-auto mb-3 object-contain"
+          className="h-9 max-w-40 object-contain"
           onError={() => setLogoErrored(true)}
         />
       ) : (
         <ThemedDefaultLogo
           variant="full"
           alt="FreeFrame"
-          className="h-12 mx-auto mb-3 object-contain"
+          className="h-9 max-w-40 object-contain"
         />
       )}
-      <h1 className="text-xl font-semibold text-text-primary">{orgName}</h1>
+      {orgName !== 'FreeFrame' && <span className="text-lg font-semibold text-text-primary">{orgName}</span>}
     </div>
   )
 }

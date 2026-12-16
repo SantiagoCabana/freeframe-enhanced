@@ -11,7 +11,7 @@ interface PoweredByBadgeProps {
   showIcon?: boolean
 }
 
-const FREEFRAME_REPO_URL = 'https://github.com/Techiebutler/freeframe'
+const FREEFRAME_REPO_URL = 'https://github.com/SantiagoCabana/freeframe-enhanced'
 
 export function PoweredByBadge({
   className,
@@ -30,20 +30,18 @@ export function PoweredByBadge({
     <>
       {showIcon && (
         <ThemedDefaultLogo
-          variant="icon"
+          variant="mark"
           decorative
           className="h-3.5 w-3.5 shrink-0 object-contain"
         />
       )}
       <span>
-        Powered by {showOrgName ? orgName || 'FreeFrame' : 'FreeFrame'}
+        {showOrgName ? orgName || 'FreeFrame Enhanced' : 'FreeFrame Enhanced'}
       </span>
     </>
   )
 
-  // Only the FreeFrame credit links out. With showOrgName the line reads
-  // "Powered by <the org>", and pointing that at FreeFrame's repository would
-  // send people somewhere the text never promised.
+  // A custom organization name should not link to the FreeFrame repository.
   if (showOrgName) {
     return <p className={classes}>{content}</p>
   }

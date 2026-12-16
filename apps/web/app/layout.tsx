@@ -9,6 +9,8 @@ import { accentVars } from "@/lib/accent";
 import { withBasePath } from "@/lib/base-path";
 import { logoUrlFromApi } from "@/lib/branding-logo";
 import { serverUploadConcurrency } from "@/lib/runtime-config";
+import { getInitialLocale } from "@/lib/locale-server";
+import { LocaleProvider } from "@/components/shared/locale-provider";
 import "./globals.css";
 
 // Rendered per request so the container's environment is read when the server
@@ -63,6 +65,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const branding = await getServerBranding();
+  const locale = await getInitialLocale();
   const favicon = logoUrlFromApi(branding?.favicon_url) || withBasePath(DEFAULT_FAVICON);
   const appleIcon = logoUrlFromApi(branding?.apple_icon_url) || withBasePath(DEFAULT_APPLE_ICON);
   // Painting the accent from the server too, so a branded instance does not
@@ -71,7 +74,7 @@ export default async function RootLayout({
 
   return (
     <html
-      lang="en"
+      lang={locale}
       suppressHydrationWarning
       data-ff-upload-concurrency={String(serverUploadConcurrency())}
       style={accent as React.CSSProperties | undefined}
@@ -99,7 +102,7 @@ export default async function RootLayout({
               title and icons rendered above alone, instead of resetting them to
               the defaults and undoing the very flash this removes. */}
           <BrandingHead />
-          <ToastProvider>{children}</ToastProvider>
+          <LocaleProvider initialLocale={locale}><ToastProvider>{children}</ToastProvider></LocaleProvider>
         </BrandingProvider>
       </body>
     </html>

@@ -7,13 +7,7 @@ import { api } from "@/lib/api";
 import { bytesToGb, gbToBytes } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { StorageUsage } from "@/components/shared/storage-usage";
-import { useBrandingStore, type LoginMode } from "@/stores/branding-store";
 import type { InstanceSettings } from "@/types";
-
-const LOGIN_MODE_LABELS: Record<LoginMode, string> = {
-  magic_code: "Magic code",
-  password: "Email & password",
-};
 
 type OriginalDownloads = "transcode" | "original";
 const ORIGINAL_DOWNLOADS_LABELS: Record<OriginalDownloads, string> = {
@@ -52,24 +46,16 @@ export function InstanceSettingsTab() {
     "/instance/settings",
     () => api.get<InstanceSettings>("/instance/settings"),
   );
-  const { defaultLoginMode, setDefaultLoginMode, loaded: brandingLoaded, fetchBranding } = useBrandingStore();
   const [gb, setGb] = React.useState<string>("");
   const [limitSaving, setLimitSaving] = React.useState(false);
   const limitInFlight = React.useRef(false);
   const [limitError, setLimitError] = React.useState("");
   const [limitSaved, flashLimitSaved] = useSavedFlash();
-  const [pendingMode, setPendingMode] = React.useState<LoginMode | null>(null);
-  const [modeError, setModeError] = React.useState("");
-  const [modeSaved, flashModeSaved] = useSavedFlash();
 
   // Storage usage revalidation must not clobber a limit being edited.
   React.useEffect(() => {
     if (data) setGb(formatGb(data.storage_limit_bytes));
   }, [data?.storage_limit_bytes]);
-
-  React.useEffect(() => {
-    if (!brandingLoaded) fetchBranding();
-  }, [brandingLoaded, fetchBranding]);
 
   const [pendingOriginals, setPendingOriginals] = React.useState<OriginalDownloads | null>(null);
   const [originalsError, setOriginalsError] = React.useState("");
@@ -91,20 +77,6 @@ export function InstanceSettingsTab() {
       setOriginalsError(err instanceof Error ? err.message : "Failed to save");
     } finally {
       setPendingOriginals(null);
-    }
-  };
-
-  const handleModeChange = async (mode: LoginMode) => {
-    setPendingMode(mode);
-    setModeError("");
-    try {
-      await api.put("/instance/branding", { default_login_mode: mode });
-      setDefaultLoginMode(mode);
-      flashModeSaved();
-    } catch (err: unknown) {
-      setModeError(err instanceof Error ? err.message : "Failed to save");
-    } finally {
-      setPendingMode(null);
     }
   };
 
@@ -210,29 +182,7 @@ export function InstanceSettingsTab() {
 
       <section className="space-y-4">
         <h2 className="text-sm font-semibold text-text-primary">Sign-in</h2>
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between">
-            <label htmlFor="default-login-mode" className="text-sm font-medium text-text-secondary">Default sign-in method</label>
-            {modeSaved && <SavedMark />}
-          </div>
-          <div className="relative">
-            <select
-              id="default-login-mode"
-              value={pendingMode ?? defaultLoginMode}
-              onChange={(e) => handleModeChange(e.target.value as LoginMode)}
-              disabled={!brandingLoaded || pendingMode !== null}
-              className="w-full appearance-none cursor-pointer rounded-md border border-border bg-bg-secondary py-1.5 pl-3 pr-8 text-sm text-text-primary transition-colors hover:border-border-focus focus:outline-none focus:border-border-focus focus:ring-1 focus:ring-border-focus disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {(Object.keys(LOGIN_MODE_LABELS) as LoginMode[]).map((mode) => (
-                <option key={mode} value={mode}>{LOGIN_MODE_LABELS[mode]}</option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-tertiary" />
-          </div>
-          {modeError ? <p className="text-xs text-status-error">{modeError}</p> : (
-            <p className="text-xs text-text-tertiary">What the sign-in page shows first. People can still switch to the other method.</p>
-          )}
-        </div>
+        <p className="text-sm text-text-secondary">The web sign-in uses email and password.</p>
       </section>
     </div>
   );

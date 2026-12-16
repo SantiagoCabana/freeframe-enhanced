@@ -4,6 +4,8 @@ import * as React from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import { useTranslations } from 'next-intl'
+import { LanguageDialog } from './language-dialog'
 import {
   Layers,
   Bell,
@@ -12,6 +14,7 @@ import {
   LogOut,
   User,
   ChevronsLeft,
+  Languages,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -36,16 +39,15 @@ interface NavItem {
   icon: React.ElementType
 }
 
-const navItems: NavItem[] = [
-  { href: '/projects', label: 'Projects', icon: Layers },
-]
-
 interface SidebarProps {
   collapsed: boolean
   onToggle: () => void
 }
 
 export function Sidebar({ collapsed, onToggle }: SidebarProps) {
+  const t = useTranslations('navigation')
+  const navItems: NavItem[] = [{ href: '/projects', label: t('library'), icon: Layers }]
+  const [languageOpen, setLanguageOpen] = React.useState(false)
   const pathname = usePathname()
   const { user, logout, isSuperAdmin } = useAuthStore()
   const togglePanel = useUploadStore((s) => s.togglePanel)
@@ -107,7 +109,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         {/* Logo */}
         <div
           className={cn(
-            'flex h-12 items-center shrink-0 border-b border-border',
+            'flex h-14 items-center shrink-0 border-b border-border',
             collapsed ? 'justify-center px-0' : 'px-4 gap-2.5',
           )}
         >
@@ -133,7 +135,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden py-2 px-2 space-y-0.5">
+          <nav aria-label={t('main')} className="flex-1 overflow-y-auto overflow-x-hidden py-4 px-2 space-y-0.5">
           {navItems.map((item) => {
             const isActive =
               item.href === '/'
@@ -146,10 +148,10 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 href={item.href}
                 onClick={() => { setNotifOpen(false); closeUploadsPanel() }}
                 className={cn(
-                  'group relative flex items-center rounded-md transition-colors duration-100',
+                  'group relative flex items-center rounded-lg transition-colors duration-100',
                   collapsed ? 'justify-center h-9 w-9 mx-auto' : 'gap-2.5 px-2.5 h-9',
                   isActive
-                    ? 'bg-bg-hover text-text-primary'
+                    ? 'bg-accent-muted text-text-primary'
                     : 'text-text-secondary hover:bg-bg-hover/60 hover:text-text-primary',
                 )}
                 title={collapsed ? item.label : undefined}
@@ -181,7 +183,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 ? 'bg-bg-hover text-text-primary'
                 : 'text-text-secondary hover:bg-bg-hover/60 hover:text-text-primary',
             )}
-            title={collapsed ? 'Notifications' : undefined}
+            title={collapsed ? t('notifications') : undefined}
           >
             <div className="relative shrink-0">
               <Bell
@@ -196,7 +198,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
             </div>
             {!collapsed && (
               <span className={cn('text-[13px]', notifOpen && 'font-medium')}>
-                Notifications
+                {t('notifications')}
               </span>
             )}
           </button>
@@ -211,7 +213,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 ? 'bg-bg-hover text-text-primary'
                 : 'text-text-secondary hover:bg-bg-hover/60 hover:text-text-primary',
             )}
-            title={collapsed ? 'Uploads' : undefined}
+            title={collapsed ? t('uploads') : undefined}
           >
             <div className="relative shrink-0">
               <Upload className="h-[18px] w-[18px]" strokeWidth={panelOpen ? 2 : 1.5} />
@@ -223,7 +225,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
             </div>
             {!collapsed && (
               <span className={cn('text-[13px]', panelOpen && 'font-medium')}>
-                Uploads
+                {t('uploads')}
               </span>
             )}
           </button>
@@ -256,13 +258,13 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                   'flex w-full items-center rounded-md text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors',
                   collapsed ? 'justify-center h-9 w-9 mx-auto' : 'gap-2.5 px-2 py-1.5',
                 )}
-                title={collapsed ? (user?.name ?? 'Account') : undefined}
+                  title={collapsed ? (user?.name ?? t('account')) : undefined}
               >
                 <Avatar src={user?.avatar_url} name={user?.name} color={user?.avatar_color} size="sm" />
                 {!collapsed && (
                   <div className="flex flex-col items-start overflow-hidden min-w-0">
                     <span className="truncate text-[13px] font-medium text-text-primary leading-tight w-full text-left">
-                      {user?.name ?? 'User'}
+                      {user?.name ?? t('user')}
                     </span>
                     <span className="truncate text-[10px] text-text-tertiary leading-tight w-full text-left">
                       {user?.email ?? ''}
@@ -287,7 +289,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                     className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text-primary focus:outline-none"
                   >
                     <User className="h-4 w-4" />
-                    Profile
+                    {t('profile')}
                   </Link>
                 </DropdownMenu.Item>
                 <DropdownMenu.Item asChild>
@@ -297,8 +299,11 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                     className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text-primary focus:outline-none"
                   >
                     <Settings className="h-4 w-4" />
-                    Settings
+                    {t('settings')}
                   </Link>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onSelect={() => afterMenuCloses(() => setLanguageOpen(true))} className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-text-secondary hover:bg-bg-hover hover:text-text-primary focus:outline-none">
+                  <Languages className="h-4 w-4" />{t('language')}
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator className="my-1 h-px bg-border" />
                 <DropdownMenu.Item
@@ -306,7 +311,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                   className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-status-error hover:bg-status-error/10 focus:outline-none"
                 >
                   <LogOut className="h-4 w-4" />
-                  Log out
+                  {t('logout')}
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
@@ -319,7 +324,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
               'flex w-full items-center rounded-md text-text-tertiary hover:bg-bg-hover hover:text-text-secondary transition-colors',
               collapsed ? 'justify-center h-8 w-8 mx-auto' : 'gap-2 px-2.5 h-8',
             )}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? t('expand') : t('collapseSidebar')}
           >
             <ChevronsLeft
               className={cn(
@@ -327,7 +332,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 collapsed && 'rotate-180',
               )}
             />
-            {!collapsed && <span className="text-xs">Collapse</span>}
+            {!collapsed && <span className="text-xs">{t('collapse')}</span>}
           </button>
         </div>
       </aside>
@@ -338,6 +343,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         onClose={() => setNotifOpen(false)}
         railCollapsed={collapsed}
       />
+      <LanguageDialog open={languageOpen} onOpenChange={setLanguageOpen} />
 
       <ConfirmDialog
         open={logoutAsk.open}

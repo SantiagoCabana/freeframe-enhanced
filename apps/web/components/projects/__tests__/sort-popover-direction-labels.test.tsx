@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 import { SortPopover, SortPopoverView, dateDirectionLabels, type SortOption } from '../sort-popover'
 import { useViewStore } from '@/stores/view-store'
 

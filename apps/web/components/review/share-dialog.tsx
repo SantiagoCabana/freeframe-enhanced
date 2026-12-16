@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from 'next-intl';
+import useSWR from "swr";
 import {
   Check,
   Copy,
@@ -13,10 +15,12 @@ import {
 import { cn, copyToClipboard } from "@/lib/utils";
 import { withBasePath } from "@/lib/base-path";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import { embedCode } from "@/lib/embed-code";
 import { useShareLinks } from "@/hooks/use-share-links";
 import { ShareCreateDialog } from "@/components/projects/share-create-dialog";
-import type { ShareLinkListItem, AssetResponse } from "@/types";
+import type { ShareLinkListItem, ShareLink, AssetResponse } from "@/types";
 
 // ─── Share Dialog (Dropdown) ─────────────────────────────────────────────────
 
@@ -25,7 +29,7 @@ type AddResult =
   | { token: string; kind: "error"; message: string };
 
 function shareUrl(token: string) {
-  return `${window.location.origin}${withBasePath(`/share/${token}`)}`;
+  return `${typeof window === 'undefined' ? '' : window.location.origin}${withBasePath(`/share/${token}`)}`;
 }
 
 interface ShareDialogProps {
@@ -33,6 +37,9 @@ interface ShareDialogProps {
   assetName?: string;
   projectId?: string;
   asset?: AssetResponse | null;
+  classroomIntegration?: boolean;
+  inline?: boolean;
+  canEdit?: boolean;
 }
 
 export function ShareDialog({
@@ -40,12 +47,16 @@ export function ShareDialog({
   assetName,
   projectId,
   asset,
+  classroomIntegration = false,
+  inline = false,
+  canEdit = false,
 }: ShareDialogProps) {
+  const t = useTranslations('sharing');
   const [dropdownOpen, setDropdownOpen] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [addingToToken, setAddingToToken] = React.useState<string | null>(null);
   const [addResult, setAddResult] = React.useState<AddResult | null>(null);
-  const [copied, setCopied] = React.useState<{ token: string; ok: boolean } | null>(null);
+  const [copied, setCopied] = React.useState<{ token: string; ok: boolean; kind: 'link' | 'integration' } | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = React.useState(false);
   const dropdownRef = React.useRef<HTMLDivElement>(null);
   const sectionId = React.useId();
@@ -63,7 +74,7 @@ export function ShareDialog({
     [],
   );
 
-  const { shareLinks, isLoading, mutateShareLinks } = useShareLinks(projectId ?? "", assetId);
+  const { shareLinks, isLoading, error, mutateShareLinks } = useShareLinks(projectId ?? "", assetId);
 
   // Stable references for ShareCreateDialog props
   const stableAssets = React.useMemo(
@@ -118,11 +129,40 @@ export function ShareDialog({
   // whole project, are for copying: adding to them would change nothing.
   const currentLinks = filteredLinks.filter((l) => l.contains_asset);
   const otherLinks = filteredLinks.filter((l) => !l.contains_asset);
+  const inlineLink = shareLinks.find((link) => link.contains_asset === 'direct' && link.share_type === 'asset');
+  const multipleDirectLinks = shareLinks.filter((link) => link.contains_asset === 'direct' && link.share_type === 'asset').length > 1;
+  const { data: details, error: detailsError, mutate: mutateDetails } = useSWR<ShareLink>(
+    inline && inlineLink ? `/share/${inlineLink.token}/details` : null,
+    (url: string) => api.get<ShareLink>(url),
+  );
+  const [updating, setUpdating] = React.useState(false);
+  const [updateError, setUpdateError] = React.useState('');
+  const [origin, setOrigin] = React.useState('');
+  React.useEffect(() => { setOrigin(window.location.origin); }, []);
 
-  async function handleCopy(link: ShareLinkListItem) {
-    const ok = await copyToClipboard(shareUrl(link.token));
+  function integrationCode(link: ShareLinkListItem) {
+    return embedCode(link.token, assetId, new URL(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000', origin).href, origin);
+  }
+
+  async function updatePermission(updates: { allow_download?: boolean; permission?: 'view' | 'comment' }) {
+    if (!inlineLink || updating) return;
+    setUpdating(true);
+    setUpdateError('');
+    try {
+      const updated = await api.patch<ShareLink>(`/share/${inlineLink.token}`, updates);
+      await mutateDetails(updated, { revalidate: false });
+      await mutateShareLinks();
+    } catch {
+      setUpdateError(t('permissionError'));
+    } finally {
+      setUpdating(false);
+    }
+  }
+
+  async function handleCopy(link: ShareLinkListItem, kind: 'link' | 'integration' = 'link') {
+    const ok = await copyToClipboard(kind === 'link' ? shareUrl(link.token) : integrationCode(link));
     if (copyResetRef.current) clearTimeout(copyResetRef.current);
-    setCopied({ token: link.token, ok });
+    setCopied({ token: link.token, ok, kind });
     copyResetRef.current = setTimeout(() => {
       copyResetRef.current = null;
       setCopied(null);
@@ -186,7 +226,7 @@ export function ShareDialog({
   return (
     <>
       <div className="relative" ref={dropdownRef}>
-        <Button
+        {!inline && <Button
           variant="secondary"
           size="sm"
           onClick={() => setDropdownOpen(!dropdownOpen)}
@@ -196,14 +236,45 @@ export function ShareDialog({
         >
           <Share2 className="h-4 w-4" />
           Share
-        </Button>
+        </Button>}
 
-        {dropdownOpen && (
+        {inline ? (
+          <div className="space-y-5">
+            {isLoading ? <p className="text-xs text-text-secondary">{t('loadLink')}</p> : error ? <p role="alert" className="text-xs text-status-error">{t('loadLinksError')}</p> : inlineLink ? (
+              <>
+                {multipleDirectLinks && <p role="status" className="text-xs text-text-secondary">{t('olderLinks')}</p>}
+                <section aria-labelledby={`${sectionId}-permissions`} className="space-y-3 border-b border-border pb-5">
+                  <h4 id={`${sectionId}-permissions`} className="text-sm font-semibold text-text-primary">{t('viewerPermissions')}</h4>
+                  {detailsError ? <p role="alert" className="text-xs text-status-error">{t('permissionsError')}</p> : !details ? <p className="text-xs text-text-secondary">{t('loadingPermissions')}</p> : <>
+                    <div className="flex items-center justify-between gap-4"><label htmlFor={`${sectionId}-downloads`} className="text-sm text-text-primary">{t('downloads')}</label><Switch id={`${sectionId}-downloads`} checked={details.allow_download} disabled={!canEdit || updating} onCheckedChange={(checked) => void updatePermission({ allow_download: checked })} /></div>
+                    <div className="flex items-center justify-between gap-4"><label htmlFor={`${sectionId}-comments`} className="text-sm text-text-primary">{t('comments')}</label><Switch id={`${sectionId}-comments`} checked={details.permission === 'comment' || details.permission === 'approve'} disabled={!canEdit || updating} onCheckedChange={(checked) => void updatePermission({ permission: checked ? 'comment' : 'view' })} /></div>
+                  </>}
+                  {updateError && <p role="alert" className="text-xs text-status-error">{updateError}</p>}
+                </section>
+                <section className="space-y-3">
+                <label className="block text-sm font-semibold text-text-primary" htmlFor={`${sectionId}-link`}>{t('link')}</label>
+                <input id={`${sectionId}-link`} readOnly value={shareUrl(inlineLink.token)} className="w-full rounded-md border border-border bg-bg-primary p-2 text-xs text-text-primary" />
+                <button type="button" onClick={() => handleCopy(inlineLink)} className="w-full rounded-md bg-accent px-3 py-2 text-sm font-medium text-white">{copied?.token === inlineLink.token && copied.kind === 'link' ? (copied.ok ? t('copied') : t('copyError')) : t('copyLink')}</button>
+                {(!inlineLink.is_enabled || inlineLink.is_expired) && <p className="text-xs text-status-error">{t('inactive')}</p>}
+                </section>
+                {classroomIntegration && <div className="space-y-2 border-t border-border pt-3">
+                  <h4 className="text-sm font-semibold text-text-primary">{t('embed')}</h4>
+                  <p className="text-xs text-text-secondary">{t('embedNote')}</p>
+                  <textarea aria-label={t('embedCode')} readOnly value={origin ? integrationCode(inlineLink) : ''} rows={6} wrap="off" className="w-full resize-y rounded-md border border-border bg-bg-primary p-2 font-mono text-xs text-text-primary" />
+                  <button type="button" disabled={!origin || !inlineLink.is_enabled || inlineLink.is_expired} onClick={() => handleCopy(inlineLink, 'integration')} className="rounded-md border border-border px-3 py-2 text-sm text-text-primary disabled:opacity-50">
+                    {copied?.token === inlineLink.token && copied.kind === 'integration' ? (copied.ok ? t('copied') : t('copyError')) : t('copyHtml')}
+                  </button>
+                </div>}
+              </>
+            ) : <>
+              <p className="text-xs text-text-secondary">{t('noDirectLink')}</p>
+              {canEdit && <Button size="sm" onClick={handleNewShareLink}>{t('createLink')}</Button>}
+            </>}
+          </div>
+        ) : dropdownOpen && (
           <div
             className={cn(
-              "absolute right-0 top-full mt-1.5 z-50 w-80",
-              "rounded-xl border border-border bg-bg-elevated shadow-xl",
-              "animate-in fade-in-0 zoom-in-95 duration-150",
+              !inline && "absolute right-0 top-full mt-1.5 z-50 w-80 rounded-xl border border-border bg-bg-elevated shadow-xl animate-in fade-in-0 zoom-in-95 duration-150",
             )}
           >
             {/* New Share Link button */}
@@ -215,6 +286,7 @@ export function ShareDialog({
                 <Plus className="h-4 w-4" />
                 New Share Link
               </button>
+              {classroomIntegration && <p className="px-1 pt-2 text-xs text-text-secondary">Incrustar en clases: copia el atributo y colócalo en el video existente del reproductor de clases. Usa un enlace directo sin contraseña. Quien tenga el código puede acceder al video.</p>}
             </div>
 
             {/* Divider + existing links */}
@@ -258,7 +330,8 @@ export function ShareDialog({
                             Links to this asset
                           </p>
                           {currentLinks.map((link) => {
-                            const copyState = copied?.token === link.token ? copied : null;
+                            const copyState = copied?.token === link.token && copied.kind === 'link' ? copied : null;
+                            const integrationState = copied?.token === link.token && copied.kind === 'integration' ? copied : null;
                             const name = link.title || link.target_name;
                             return (
                               <div
@@ -305,6 +378,13 @@ export function ShareDialog({
                                   )}
                                   {copyState ? (copyState.ok ? "Copied" : "Copy failed") : "Copy"}
                                 </button>
+                                {classroomIntegration && link.contains_asset === 'direct' && link.share_type === 'asset' && link.is_enabled && !link.is_expired && (
+                                  <button type="button" onClick={() => handleCopy(link, 'integration')}
+                                    aria-label={`Copiar código para incrustar ${name}`}
+                                    className="shrink-0 rounded-md px-2 py-1 text-xs text-text-secondary hover:bg-bg-hover hover:text-text-primary">
+                                    {integrationState ? (integrationState.ok ? 'Copiado' : 'Error al copiar') : 'Incrustar'}
+                                  </button>
+                                )}
                               </div>
                             );
                           })}

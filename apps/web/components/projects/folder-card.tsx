@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useCallback, useRef, useState } from 'react'
+import { useTranslations } from 'next-intl'
 import useSWR from 'swr'
 import { Folder, Film, Music, Image as ImageIcon, Images, MoreHorizontal } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -10,6 +11,8 @@ import { useFolderMenu } from './menus/folder-menu'
 import type { Folder as FolderType, AssetResponse } from '@/types'
 import { carriesFiles } from '@/lib/drag'
 import { collectDataTransfer, type Collected } from '@/lib/upload-folder-walk'
+import type { AspectRatio } from '@/stores/view-store'
+import { aspectMap } from './asset-card'
 
 const assetTypeIcons = {
   video: Film,
@@ -31,19 +34,19 @@ function ThumbCell({ asset, className }: { asset: AssetResponse; className?: str
   }
 
   return (
-    <div className={cn('overflow-hidden bg-bg-tertiary', className)}>
+    <div className={cn('relative min-h-0 overflow-hidden bg-bg-tertiary', className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={asset.thumbnail_url}
         alt={asset.name}
         onError={() => setFailed(true)}
-        className="h-full w-full object-cover"
+        className="absolute inset-0 h-full w-full object-cover"
       />
     </div>
   )
 }
 
-function FolderThumbnails({ projectId, folderId, itemCount }: { projectId: string; folderId: string; itemCount: number }) {
+function FolderThumbnails({ projectId, folderId, itemCount, aspectRatio }: { projectId: string; folderId: string; itemCount: number; aspectRatio: AspectRatio }) {
   const { data: assets } = useSWR<AssetResponse[]>(
     itemCount > 0 ? `/projects/${projectId}/assets?folder_id=${folderId}` : null,
     (key: string) => api.get<AssetResponse[]>(key),
@@ -56,7 +59,7 @@ function FolderThumbnails({ projectId, folderId, itemCount }: { projectId: strin
 
   if (thumbs.length === 0) {
     return (
-      <div className="aspect-[4/3] flex items-center justify-center bg-bg-tertiary rounded-t-lg">
+      <div className={cn(aspectMap[aspectRatio], 'flex items-center justify-center bg-bg-tertiary rounded-lg')}>
         <Folder className="h-12 w-12 text-text-tertiary/50" />
       </div>
     )
@@ -64,7 +67,7 @@ function FolderThumbnails({ projectId, folderId, itemCount }: { projectId: strin
 
   return (
     <div className={cn(
-      'aspect-[4/3] rounded-t-lg overflow-hidden grid gap-px bg-bg-tertiary',
+      aspectMap[aspectRatio], 'rounded-lg overflow-hidden grid gap-px bg-bg-tertiary',
       thumbs.length === 1 && 'grid-cols-1',
       thumbs.length >= 2 && 'grid-cols-2',
     )}>
@@ -81,8 +84,8 @@ function FolderThumbnails({ projectId, folderId, itemCount }: { projectId: strin
 
 interface FolderCardProps {
   folder: FolderType
+  aspectRatio?: AspectRatio
   selected?: boolean
-  onOpen: (folder: FolderType) => void
   onSelect?: (e: React.MouseEvent) => void
   onRename?: (folderId: string, name: string) => Promise<void>
   onDelete?: (folderId: string) => Promise<void>
@@ -110,8 +113,8 @@ interface FolderCardProps {
 
 export function FolderCard({
   folder,
+  aspectRatio = 'landscape',
   selected,
-  onOpen,
   onSelect,
   onRename,
   onDelete,
@@ -124,6 +127,7 @@ export function FolderCard({
   fileDragActive,
   className,
 }: FolderCardProps) {
+  const t = useTranslations('library')
   const [isDragOver, setIsDragOver] = useState(false)
   const { items: menuItems, dialogs: menuDialogs } = useFolderMenu(folder, {
     onShare,
@@ -243,8 +247,8 @@ export function FolderCard({
       <ContextMenuArea items={contextMenu ?? menuItems}>
       <div
         className={cn(
-          'group relative rounded-lg border bg-bg-tertiary/50 cursor-pointer transition-all hover:border-border-focus hover:scale-[1.01]',
-          selected ? 'ring-2 ring-accent border-accent/50' : 'border-border',
+          'group relative cursor-pointer overflow-hidden rounded-lg border-2 border-transparent bg-bg-primary transition-colors hover:bg-bg-hover',
+          selected && 'ring-2 ring-accent',
           (isDragOver || fileDragActive) && 'ring-2 ring-accent/50 bg-accent/5',
           className,
         )}
@@ -254,21 +258,20 @@ export function FolderCard({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        onDoubleClick={() => onOpen(folder)}
         onClick={onSelect}
       >
         {/* Folder thumbnail preview */}
-        <FolderThumbnails projectId={folder.project_id} folderId={folder.id} itemCount={folder.item_count} />
+        <FolderThumbnails projectId={folder.project_id} folderId={folder.id} itemCount={folder.item_count} aspectRatio={aspectRatio} />
 
         {/* Info */}
-        <div className="px-3 py-2">
-          <div className="flex items-start justify-between gap-1">
+        <div className="relative px-2 py-2 pr-10">
+          <div>
             <p className="text-sm font-medium text-text-primary truncate">{folder.name}</p>
             {menuItems && (
               <DotsMenu items={menuItems}>
                 <button
-                  aria-label={`${folder.name} menu`}
-                  className="opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 flex items-center justify-center h-6 w-6 rounded hover:bg-bg-hover transition-opacity shrink-0"
+                  aria-label={t('menu', { name: folder.name })}
+                  className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded text-text-tertiary transition-colors hover:bg-bg-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent"
                   // Opening the menu is not a click on the folder.
                   onClick={(e) => e.stopPropagation()}
                 >
@@ -277,8 +280,8 @@ export function FolderCard({
               </DotsMenu>
             )}
           </div>
-          <p className="text-xs text-text-tertiary mt-0.5">
-            {folder.item_count} {folder.item_count === 1 ? 'Item' : 'Items'}
+          <p className="mt-1 text-2xs text-text-tertiary">
+            {t('itemCount', { count: folder.item_count })}
           </p>
         </div>
       </div>

@@ -1,7 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { X, Download, MoreHorizontal, Layers, Share2, Trash2, FolderInput, FolderIcon, Check, Film, Music, Image as ImageIcon, Images } from 'lucide-react'
+import { X, Download, MoreHorizontal, Layers, Share2, Trash2, FolderInput, FolderIcon, Check, Film, Music, Image as ImageIcon, Images, LayoutGrid, List } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import { cn, formatBytes } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Avatar } from '@/components/shared/avatar'
@@ -19,10 +20,6 @@ import { useViewStore } from '@/stores/view-store'
 import { sortAssets } from '@/lib/sort-assets'
 import type { Asset, DownloadOption, User, Folder, FolderTreeNode } from '@/types'
 import type { Collected } from '@/lib/upload-folder-walk'
-
-function isCoarsePointer(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
-}
 
 type ItemKind = 'asset' | 'folder'
 
@@ -46,6 +43,7 @@ interface AssetGridProps {
   thumbnails?: Record<string, string>
   versionCounts?: Record<string, number>
   authorNames?: Record<string, string>
+  authors?: Record<string, User>
   fileSizes?: Record<string, number>
   selectedAssetId?: string | null
   onUpload?: () => void
@@ -86,6 +84,7 @@ interface AssetGridProps {
   onAssetDelete?: (asset: Asset) => void
   /** Actions rendered on the right side of the navigator bar */
   actions?: React.ReactNode
+  heading?: string
   /** ⌘/Ctrl-A selects everything shown, shift-click selects a range,
    *  ⌘/Ctrl-click adds or removes one item, and Esc clears the selection. */
   selectionShortcuts?: boolean
@@ -95,15 +94,11 @@ interface AssetGridProps {
 }
 
 // Grid column classes based on card size
-const gridColsMap = {
-  S: 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5',
-  M: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',
-  L: 'grid-cols-1 sm:grid-cols-1 lg:grid-cols-2',
-}
+const gridColumns = 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
 
 // Aspect ratio classes
 const aspectMap = {
-  landscape: 'aspect-[16/10]',
+  landscape: 'aspect-video',
   square: 'aspect-square',
   portrait: 'aspect-[3/4]',
 }
@@ -116,6 +111,7 @@ export function AssetGrid({
   thumbnails = {},
   versionCounts = {},
   authorNames = {},
+  authors = {},
   fileSizes = {},
   selectedAssetId,
   onUpload,
@@ -146,9 +142,11 @@ export function AssetGrid({
   onAssetRename,
   onAssetDelete,
   actions,
+  heading,
   selectionShortcuts = false,
   onDeselectAll,
 }: AssetGridProps) {
+  const t = useTranslations('library')
   const [selectedAssetIds, setSelectedAssetIds] = React.useState<Set<string>>(new Set())
   const [selectedFolderIds, setSelectedFolderIds] = React.useState<Set<string>>(new Set())
   const [moveDialogOpen, setMoveDialogOpen] = React.useState(false)
@@ -165,12 +163,10 @@ export function AssetGrid({
 
   const {
     layout,
-    cardSize,
+    setLayout,
     aspectRatio,
     thumbnailScale,
-    showCardInfo,
     titleLines,
-    flattenFolders,
     showFileSize,
     showUploader,
     sortKey,
@@ -187,16 +183,6 @@ export function AssetGrid({
       const next = new Set(prev)
       if (next.has(assetId)) next.delete(assetId)
       else next.add(assetId)
-      return next
-    })
-  }
-
-  const toggleFolderSelect = (folderId: string) => {
-    rangeAnchorRef.current = itemKey('folder', folderId)
-    setSelectedFolderIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(folderId)) next.delete(folderId)
-      else next.add(folderId)
       return next
     })
   }
@@ -254,13 +240,13 @@ export function AssetGrid({
     [assets, sortKey, sortDirection],
   )
 
-  const showFolders = !flattenFolders && folders && folders.length > 0
+  const showFolders = folders && folders.length > 0
+  const allSelected = filtered.length > 0 && filtered.every((a) => selectedAssetIds.has(a.id))
 
   /** Add every folder and asset between the anchor and this item, in the
    *  order shown: folders first, then assets. */
   const selectRange = (kind: ItemKind, id: string) => {
     const keys = [
-      ...(showFolders ? folders!.map((f) => itemKey('folder', f.id)) : []),
       ...filtered.map((a) => itemKey('asset', a.id)),
     ]
     const target = itemKey(kind, id)
@@ -270,7 +256,6 @@ export function AssetGrid({
     const range = from === -1 ? [target] : keys.slice(Math.min(from, to), Math.max(from, to) + 1)
     const pick = (k: ItemKind) => range.filter((key) => key.startsWith(`${k}:`)).map((key) => key.slice(k.length + 1))
     setSelectedAssetIds((prev) => new Set([...Array.from(prev), ...pick('asset')]))
-    setSelectedFolderIds((prev) => new Set([...Array.from(prev), ...pick('folder')]))
   }
 
   /** Shift- or ⌘/Ctrl-click with `selectionShortcuts`: change the selection
@@ -284,28 +269,22 @@ export function AssetGrid({
     // empty space.
     e.preventDefault()
     e.stopPropagation()
+    if (kind === 'folder') return true
     if (e.shiftKey) selectRange(kind, id)
     else if (kind === 'asset') toggleAssetSelect(id)
-    else toggleFolderSelect(id)
     return true
   }
 
   const handleAssetClick = (asset: Asset, e: React.MouseEvent) => {
-    if (isCoarsePointer()) return onAssetOpen?.(asset)
     if (handleModifierClick('asset', asset.id, e)) return
     rangeAnchorRef.current = itemKey('asset', asset.id)
-    onAssetSelect?.(asset, e)
+    if (shareMode || !onAssetOpen) onAssetSelect?.(asset, e)
+    else onAssetOpen(asset)
   }
 
   const handleAssetCheckbox = (assetId: string, e: React.MouseEvent) => {
     if (selectionShortcuts && e.shiftKey) selectRange('asset', assetId)
     else toggleAssetSelect(assetId)
-  }
-
-  const handleFolderCheckbox = (folderId: string, e: React.MouseEvent) => {
-    e.stopPropagation()
-    if (selectionShortcuts && e.shiftKey) selectRange('folder', folderId)
-    else toggleFolderSelect(folderId)
   }
 
   // Shift-click would otherwise also select the page's text between clicks.
@@ -335,7 +314,6 @@ export function AssetGrid({
       if (isSelectAll) {
         e.preventDefault()
         setSelectedAssetIds(new Set(filtered.map((a) => a.id)))
-        setSelectedFolderIds(new Set(showFolders ? folders!.map((f) => f.id) : []))
         return
       }
       if (!hasSelection) return
@@ -350,7 +328,7 @@ export function AssetGrid({
 
   if (isLoading) {
     return (
-      <div className={cn('grid gap-4', gridColsMap[cardSize])}>
+      <div className={cn('grid gap-4', gridColumns)}>
         {Array.from({ length: 6 }).map((_, i) => (
           <div key={i} className="flex flex-col gap-2">
             <div className={cn('animate-pulse rounded-lg bg-bg-tertiary', aspectMap[aspectRatio])} />
@@ -398,34 +376,35 @@ export function AssetGrid({
 
       {/* ─── Navigator Bar (Frame.io style) ─────────────────────────────── */}
       {!shareMode && (
-        <div className="flex items-center gap-1 border-b border-border pb-2.5">
-          {/* Left group: Appearance + Fields + Sort */}
+        <>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border py-2">
+          <div className="flex h-8 items-center gap-3">
+          <label className="flex items-center gap-2 whitespace-nowrap text-sm text-text-secondary">
+            <input type="checkbox" className="h-4 w-4 rounded border-border accent-accent focus-visible:outline-2 focus-visible:outline-accent" checked={allSelected} disabled={filtered.length === 0} onChange={(e) => {
+              setSelectedAssetIds(new Set(e.target.checked ? filtered.map((a) => a.id) : []))
+            }} />
+            {t('selectAll')}
+          </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+          <SortPopover />
+          <div className="h-4 w-px bg-border" />
           <AppearancePopover />
 
-          <div className="h-4 w-px bg-border mx-0.5" />
+          <div role="group" aria-label={t('layout')} className="flex items-center rounded-md border border-border p-0.5">
+            <button type="button" aria-label={t('list')} aria-pressed={layout === 'list'} onClick={() => setLayout('list')} className={cn('rounded p-1.5 text-text-secondary hover:bg-bg-hover', layout === 'list' && 'bg-bg-tertiary text-text-primary')}><List className="h-4 w-4" /></button>
+            <button type="button" aria-label={t('grid')} aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')} className={cn('rounded p-1.5 text-text-secondary hover:bg-bg-hover', layout === 'grid' && 'bg-bg-tertiary text-text-primary')}><LayoutGrid className="h-4 w-4" /></button>
+          </div>
+          </div>
+          {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
 
-          <SortPopover />
-
-          <div className="flex-1" />
-
-          {/* Right group: action buttons passed from parent */}
-          {actions && (
-            <div className="flex items-center gap-2">
-              {actions}
-            </div>
-          )}
         </div>
+        </>
       )}
 
-      {/* ─── Grid view: folders section ──────────────────────────────── */}
+      <section aria-label={t('libraryContents')} className={cn('min-w-0', layout === 'grid' && (showFolders || filtered.length > 0) && cn('grid items-start gap-3', gridColumns))}>
       {showFolders && layout === 'grid' && (
         <>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-text-tertiary font-medium uppercase tracking-wider">
-              {folders!.length} {folders!.length === 1 ? 'Folder' : 'Folders'}
-            </span>
-          </div>
-          <div className={cn('grid gap-3', gridColsMap[cardSize])}>
             {folders!.map((folder) => {
               const isFolderSelected = selectedFolderIds.has(folder.id)
               return (
@@ -438,27 +417,21 @@ export function AssetGrid({
                   onClick={(e) => {
                     if (shareMode) {
                       e.stopPropagation()
-                      toggleFolderSelect(folder.id)
+                      return
                     } else if (!handleModifierClick('folder', folder.id, e)) {
                       rangeAnchorRef.current = itemKey('folder', folder.id)
+                      onFolderOpen?.(folder)
                     }
                   }}
                   onMouseDown={suppressShiftTextSelection}
+                  role={onFolderOpen && !shareMode ? 'link' : undefined}
+                  aria-label={onFolderOpen && !shareMode ? folder.name : undefined}
+                  tabIndex={onFolderOpen && !shareMode ? 0 : undefined}
+                  onKeyDown={(e) => { if (!shareMode && e.target === e.currentTarget && e.key === 'Enter') onFolderOpen?.(folder) }}
                 >
-                  <button
-                    className={cn(
-                      'absolute top-2 left-2 z-10 h-5 w-5 rounded border flex items-center justify-center transition-all',
-                      isFolderSelected
-                        ? 'bg-accent border-accent text-white opacity-100'
-                        : 'bg-black/40 border-white/30 text-transparent opacity-0 group-hover/folder:opacity-100',
-                    )}
-                    onClick={(e) => handleFolderCheckbox(folder.id, e)}
-                  >
-                    {isFolderSelected && <Check className="h-3 w-3" />}
-                  </button>
                   <FolderCard
+                    aspectRatio={aspectRatio}
                     folder={folder}
-                    onOpen={shareMode ? () => {} : onFolderOpen!}
                     onRename={shareMode ? undefined : onFolderRename}
                     onDelete={shareMode ? undefined : onFolderDelete}
                     onShare={shareMode ? undefined : onFolderShare}
@@ -472,14 +445,6 @@ export function AssetGrid({
                 </div>
               )
             })}
-          </div>
-          {filtered.length > 0 && (
-            <div className="flex items-center gap-2 mt-2">
-              <span className="text-xs text-text-tertiary font-medium uppercase tracking-wider">
-                {filtered.length} {filtered.length === 1 ? 'Asset' : 'Assets'}
-              </span>
-            </div>
-          )}
         </>
       )}
 
@@ -494,7 +459,7 @@ export function AssetGrid({
           />
         </div>
       ) : layout === 'grid' && filtered.length > 0 ? (
-        <div className={cn('grid gap-3', gridColsMap[cardSize])}>
+        <>
           {filtered.map((asset) => (
             <div
               key={asset.id}
@@ -504,7 +469,10 @@ export function AssetGrid({
               )}
               onClick={(e) => handleAssetClick(asset, e)}
               onMouseDown={suppressShiftTextSelection}
-              onDoubleClick={() => onAssetOpen?.(asset)}
+              role={onAssetOpen && !shareMode ? 'link' : undefined}
+              aria-label={onAssetOpen && !shareMode ? asset.name : undefined}
+              tabIndex={onAssetOpen && !shareMode ? 0 : undefined}
+              onKeyDown={(e) => { if (!shareMode && e.target === e.currentTarget && e.key === 'Enter') onAssetOpen?.(asset) }}
             >
               <AssetCard
                 asset={asset}
@@ -513,11 +481,11 @@ export function AssetGrid({
                 commentCount={asset.comment_count}
                 assignee={asset.assignee_id ? assignees[asset.assignee_id] : null}
                 authorName={authorNames[asset.created_by]}
+                author={authors[asset.created_by]}
                 thumbnailUrl={thumbnails[asset.id]}
                 fileSize={fileSizes[asset.id] ?? null}
                 selected={selectedAssetIds.has(asset.id)}
                 onSelect={(e) => handleAssetCheckbox(asset.id, e)}
-                showInfo={showCardInfo}
                 showFileSize={showFileSize}
                 showUploader={showUploader}
                 titleLines={titleLines}
@@ -542,7 +510,7 @@ export function AssetGrid({
               />
             </div>
           ))}
-        </div>
+        </>
       ) : layout === 'list' && (showFolders || filtered.length > 0) ? (
         /* ─── Unified list view (folders + assets) ─────────────────── */
         <div className="rounded-lg border border-border overflow-hidden">
@@ -581,32 +549,23 @@ export function AssetGrid({
                   isFolderSelected && 'bg-accent/5',
                 )}
                 onClick={(e) => {
+                  if (shareMode) {
+                    e.stopPropagation()
+                    return
+                  }
                   if (handleModifierClick('folder', folder.id, e)) return
                   rangeAnchorRef.current = itemKey('folder', folder.id)
                   onFolderOpen?.(folder)
                 }}
                 onMouseDown={suppressShiftTextSelection}
-                onDoubleClick={() => onFolderOpen?.(folder)}
+                role={onFolderOpen && !shareMode ? 'link' : undefined}
+                aria-label={onFolderOpen && !shareMode ? folder.name : undefined}
+                tabIndex={onFolderOpen && !shareMode ? 0 : undefined}
+                onKeyDown={(e) => { if (!shareMode && e.target === e.currentTarget && e.key === 'Enter') onFolderOpen?.(folder) }}
               >
                 {/* Folder icon with checkbox overlay — aligned with asset thumbnail */}
                 <div className="relative h-10 w-10 shrink-0 rounded-md bg-bg-tertiary flex items-center justify-center overflow-hidden">
                   <FolderIcon className="h-5 w-5 text-text-tertiary/60" />
-                  <button
-                    className={cn(
-                      'absolute inset-0 flex items-center justify-center transition-all',
-                      isFolderSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
-                    )}
-                    onClick={(e) => handleFolderCheckbox(folder.id, e)}
-                  >
-                    <div className={cn(
-                      'h-4 w-4 rounded border flex items-center justify-center transition-all',
-                      isFolderSelected
-                        ? 'bg-accent border-accent text-white'
-                        : 'bg-black/40 border-white/40 text-transparent',
-                    )}>
-                      {isFolderSelected && <Check className="h-2.5 w-2.5" />}
-                    </div>
-                  </button>
                 </div>
 
                 {/* Name */}
@@ -674,7 +633,10 @@ export function AssetGrid({
               <div
                 onClick={(e) => handleAssetClick(asset, e)}
                 onMouseDown={suppressShiftTextSelection}
-                onDoubleClick={() => onAssetOpen?.(asset)}
+                role={onAssetOpen && !shareMode ? 'link' : undefined}
+                aria-label={onAssetOpen && !shareMode ? asset.name : undefined}
+                tabIndex={onAssetOpen && !shareMode ? 0 : undefined}
+                onKeyDown={(e) => { if (!shareMode && e.target === e.currentTarget && e.key === 'Enter') onAssetOpen?.(asset) }}
                 className={cn(
                   'group flex items-center gap-4 px-3 py-2 transition-colors hover:bg-bg-hover cursor-pointer',
                   i !== filtered.length - 1 && 'border-b border-border',
@@ -752,13 +714,11 @@ export function AssetGrid({
           })}
         </div>
       ) : null}
+      </section>
 
       {/* Bottom selection action bar (Frame.io style) */}
       {!shareMode && totalSelected > 0 && (
-        <div className="sticky bottom-0 z-20 flex items-center gap-3 rounded-lg border border-border bg-bg-elevated px-4 py-2.5 shadow-xl">
-          <button onClick={clearSelection} className="text-text-tertiary hover:text-text-primary transition-colors">
-            <X className="h-4 w-4" />
-          </button>
+        <div className="fixed bottom-4 left-1/2 z-20 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 overflow-x-auto rounded-lg border border-border bg-bg-elevated px-3 py-2 shadow-xl">
           <span className="text-sm text-text-primary font-medium">
             {totalSelected} Item{totalSelected !== 1 ? 's' : ''} selected
           </span>
@@ -767,7 +727,6 @@ export function AssetGrid({
               &middot; {formatBytes(selectedTotalSize)}
             </span>
           )}
-          <div className="flex-1" />
           {selectionActions.onDelete && (
             <Button variant="ghost" size="sm" className="gap-1.5" onClick={selectionActions.onDelete}>
               <Trash2 className="h-4 w-4" /> Delete
@@ -788,6 +747,9 @@ export function AssetGrid({
               <Download className="h-4 w-4" /> Download
             </Button>
           )}
+          <button aria-label="Clear selection" onClick={clearSelection} className="rounded p-2 text-text-tertiary hover:bg-bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent">
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 

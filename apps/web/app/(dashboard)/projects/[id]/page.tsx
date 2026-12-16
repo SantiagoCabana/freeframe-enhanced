@@ -3,23 +3,21 @@
 import * as React from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import {
-  Upload,
   X,
-  FolderOpen,
   Link as LinkIcon,
   Download,
   Share2,
-  Plus,
   ChevronDown,
   MessageSquare,
   FolderPlus,
   Folder as FolderIcon,
-  FileText,
-  MoreHorizontal,
   Users,
   Settings,
+  MoreVertical,
+  Trash2,
 } from "lucide-react";
 import { cn, formatRelativeTime, formatBytes } from "@/lib/utils";
 import { api, ApiError } from "@/lib/api";
@@ -30,7 +28,6 @@ import { AssetGrid } from "@/components/projects/asset-grid";
 import { DownloadMenu } from "@/components/shared/download-menu";
 import { downloadAsset, fetchAssetDownloadOptions } from "@/lib/asset-download";
 import { CommentPanel } from "@/components/review/comment-panel";
-import { UploadMenu } from "@/components/upload/upload-menu";
 import { useFileDropRegion } from "@/components/projects/use-file-drop-region";
 import { startDrop } from "@/lib/upload-drop";
 import { currentSubject } from "@/lib/upload-owner";
@@ -43,10 +40,8 @@ import { useBreadcrumbStore } from "@/stores/breadcrumb-store";
 import { useComments } from "@/hooks/use-comments";
 import { useFolders, useTrash } from "@/hooks/use-folders";
 import { useShareLinks } from "@/hooks/use-share-links";
-import { FolderTree } from "@/components/projects/folder-tree";
 import { ShareLinksTable } from "@/components/projects/share-links-table";
-import { ShareLinkMenuItems } from "@/components/projects/menus/share-link-menu";
-import { ContextMenuArea, DotsMenu } from "@/components/shared/item-menu";
+import { DotsMenu, MenuAction } from "@/components/shared/item-menu";
 import {
   ShareLinkContent,
   ShareLinkSettingsPanel,
@@ -66,24 +61,26 @@ import type {
 } from "@/types";
 
 export default function ProjectDetailPage() {
+  const t = useTranslations('library');
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
   const projectId = params.id as string;
 
-  // The Upload menu, opened from the toolbar button or the empty state.
-  const [uploadMenuOpen, setUploadMenuOpen] = React.useState(false);
   const [selectedAsset, setSelectedAsset] =
     React.useState<AssetResponse | null>(null);
-  const [shareLinksExpanded, setShareLinksExpanded] = React.useState(true);
   const [rightTab, setRightTab] = React.useState<"comments" | "fields">(
     "comments",
   );
-  const { rightPanelOpen } = useViewStore();
+  const { rightPanelOpen, toggleRightPanel } = useViewStore();
+  const navigation = useTranslations('navigation');
 
   const [currentFolderId, setCurrentFolderId] = React.useState<string | null>(
     searchParams.get("folder") || null,
   );
+  React.useEffect(() => {
+    setCurrentFolderId(searchParams.get('folder') || null);
+  }, [searchParams]);
   const [showTrash, setShowTrash] = React.useState(false);
   const [showShareLinks, setShowShareLinks] = React.useState(false);
   const [selectedShareLink, setSelectedShareLink] = React.useState<
@@ -178,12 +175,8 @@ export default function ProjectDetailPage() {
     if (project?.name) setLabel(projectId, project.name);
   }, [project?.name, projectId, setLabel]);
 
-  // Push folder path as extra breadcrumb crumbs when navigating folders
-  React.useEffect(() => {
-    if (!currentFolderId || !tree) {
-      setExtraCrumbs([]);
-      return;
-    }
+  const folderPath = React.useMemo(() => {
+    if (!currentFolderId || !tree) return [];
     // Walk the tree to collect path nodes (id + name) to currentFolderId
     function findPath(
       nodes: typeof tree,
@@ -198,11 +191,15 @@ export default function ProjectDetailPage() {
       }
       return null
     }
-    const path = findPath(tree, currentFolderId, []) ?? []
+    return findPath(tree, currentFolderId, []) ?? []
+  }, [currentFolderId, tree]);
+
+  // Push folder path as extra breadcrumb crumbs when navigating folders
+  React.useEffect(() => {
     setExtraCrumbs(
-      path.map((f) => ({ label: f.name, href: `/projects/${projectId}?folder=${f.id}` }))
+      folderPath.map((f) => ({ label: f.name, href: `/projects/${projectId}?folder=${f.id}` }))
     );
-  }, [currentFolderId, tree, projectId, setExtraCrumbs]);
+  }, [folderPath, projectId, setExtraCrumbs]);
 
   const folderParam = currentFolderId
     ? `folder_id=${currentFolderId}`
@@ -274,6 +271,13 @@ export default function ProjectDetailPage() {
     }
     // Fallback: current user
     if (user) map[user.id] = user.name;
+    return map;
+  }, [authorUsers, user]);
+
+  const authors = React.useMemo(() => {
+    const map: Record<string, User> = {};
+    if (user) map[user.id] = user;
+    for (const author of authorUsers ?? []) map[author.id] = author;
     return map;
   }, [authorUsers, user]);
 
@@ -479,13 +483,6 @@ export default function ProjectDetailPage() {
     onUploadFiles: startDroppedUploads,
   });
 
-  // A pick from the Upload menu starts at once, into the folder on screen.
-  // The menu is only offered once the role allows uploading, so there is
-  // nothing to hold.
-  const handlePick = React.useCallback(
-    (picked: Collected) => queueDrop(currentFolderId, picked, currentSubject()),
-    [queueDrop, currentFolderId],
-  );
 
   const handleSelectFolder = React.useCallback(
     (folderId: string | null) => {
@@ -506,196 +503,6 @@ export default function ProjectDetailPage() {
     // this page along with the header, the rail and the attribution badge --
     // all of which are outside this element and were still losing the tab.
     <div className="flex h-full flex-col lg:flex-row overflow-hidden">
-      {/* ─── Left Sidebar (Frame.io style) ──────────────────────────────── */}
-      <div className="hidden lg:flex w-72 flex-col border-r border-border bg-bg-secondary shrink-0">
-        {/* Assets section */}
-        <div className="p-3 space-y-0.5">
-          <div className="flex items-center justify-between px-2 mb-1">
-            <span className="text-2xs font-semibold text-text-tertiary uppercase tracking-wider">
-              Assets
-            </span>
-            {canCreateFolder && (
-              <button
-                className="text-text-tertiary hover:text-text-primary transition-colors"
-                onClick={() => {
-                  setFolderDialogParentId(currentFolderId);
-                  setFolderDialogOpen(true);
-                }}
-                title="New folder"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Project folder tree */}
-          <FolderTree
-            tree={tree}
-            projectName={project?.name || "Project"}
-            currentFolderId={currentFolderId}
-            showTrash={showTrash}
-            onSelectFolder={handleSelectFolder}
-            onShowTrash={() => {
-              setShowTrash(true);
-              setCurrentFolderId(null);
-              setShowShareLinks(false);
-              setSelectedShareLink(null);
-            }}
-            onCreateFolder={
-              canCreateFolder
-                ? async (_name, parentId) => {
-                    setFolderDialogParentId(parentId);
-                    setFolderDialogOpen(true);
-                  }
-                : undefined
-            }
-            onRenameFolder={async (id, name) => {
-              try {
-                await renameFolder(id, name);
-              } catch (err) {
-                reportRefusal(err, "Could not rename the folder");
-              }
-              mutateSubfolders();
-            }}
-            onDeleteFolder={async (id) => {
-              await deleteFolder(id);
-              if (currentFolderId === id) handleSelectFolder(null);
-              mutateAssets();
-              mutateSubfolders();
-            }}
-            onShareFolder={canShare ? openFolderShareDialog : undefined}
-            // `mayDropFiles`, not `canDropFiles`. What the main pane is showing
-            // says nothing about the sidebar: a folder row means "upload into
-            // this folder" while the trash or the share-link list is open just
-            // as much as it does beside the grid. Only the permission applies.
-            onDropFiles={mayDropFiles ? handleDropFilesToFolder : undefined}
-            onFileDragOverFolder={mayDropFiles ? setFolderTarget : undefined}
-            fileDragTarget={fileDragFolderId}
-            onDropItems={async (targetFolderId, assetIds, folderIds) => {
-              try {
-                await bulkMove(assetIds, folderIds, targetFolderId);
-              } catch (err) {
-                reportRefusal(err, "Could not move the items");
-              }
-              mutateAssets();
-              mutateSubfolders();
-            }}
-          />
-        </div>
-
-        {/* Share Links section — only visible to owner/editor */}
-        {canSeeShareLinks && <div className="px-3 py-2 border-t border-border">
-          <div className="w-full flex items-center justify-between px-2 mb-1">
-            <span
-              className="text-2xs font-semibold text-text-tertiary uppercase tracking-wider cursor-pointer"
-              onClick={() => setShareLinksExpanded(!shareLinksExpanded)}
-            >
-              Share Links
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowShareLinks(false);
-                  setShowTrash(false);
-                  openShareDialog([], []);
-                }}
-                className="text-text-tertiary hover:text-text-primary transition-colors"
-                title="Create share link"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-              <button
-                onClick={() => setShareLinksExpanded(!shareLinksExpanded)}
-                className="text-text-tertiary hover:text-text-primary transition-colors"
-              >
-                <ChevronDown
-                  className={cn(
-                    "h-3 w-3 transition-transform",
-                    !shareLinksExpanded && "-rotate-90",
-                  )}
-                />
-              </button>
-            </div>
-          </div>
-
-          {shareLinksExpanded && (
-            <div className="space-y-0.5">
-              <button
-                onClick={() => {
-                  setShowShareLinks(true);
-                  setSelectedShareLink(null);
-                  setShowTrash(false);
-                  setCurrentFolderId(null);
-                }}
-                className={cn(
-                  "w-full flex items-center gap-2 px-2 py-1.5 rounded text-sm transition-colors",
-                  showShareLinks && !selectedShareLink
-                    ? "bg-bg-hover text-text-primary"
-                    : "text-text-secondary hover:bg-bg-hover hover:text-text-primary",
-                )}
-              >
-                <LinkIcon className="h-4 w-4" />
-                <span>All Share Links ({shareLinks.length})</span>
-              </button>
-              {shareLinks.map((link) => {
-                const linkMenu = (
-                  <ShareLinkMenuItems
-                    link={link}
-                    onToggleEnabled={toggleEnabled}
-                    onDelete={handleDeleteShareLink}
-                  />
-                );
-                return (
-                <ContextMenuArea key={link.token} items={linkMenu}>
-                <div
-                  className={cn(
-                    "group w-full flex items-center gap-2 px-2 py-1.5 rounded text-sm transition-colors cursor-pointer",
-                    selectedShareLink === link.token
-                      ? "bg-bg-hover text-text-primary"
-                      : "text-text-secondary hover:bg-bg-hover hover:text-text-primary",
-                  )}
-                  onClick={() => {
-                    setShowShareLinks(true);
-                    setSelectedShareLink(link.token);
-                    setShowTrash(false);
-                    setCurrentFolderId(null);
-                  }}
-                >
-                  {link.share_type === "folder" ? (
-                    <FolderIcon className="h-4 w-4 shrink-0" />
-                  ) : (
-                    <FileText className="h-4 w-4 shrink-0" />
-                  )}
-                  <span className="truncate flex-1">
-                    {link.title || link.target_name}
-                  </span>
-                  <DotsMenu items={linkMenu}>
-                    <button
-                      aria-label={`${link.title || link.target_name} menu`}
-                      className="h-5 w-5 flex items-center justify-center rounded text-text-tertiary hover:text-text-primary opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity shrink-0"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                      }}
-                    >
-                      <MoreHorizontal className="h-3.5 w-3.5" />
-                    </button>
-                  </DotsMenu>
-                </div>
-                </ContextMenuArea>
-                );
-              })}
-            </div>
-          )}
-        </div>}
-
-        {/* Spacer */}
-        <div className="flex-1" />
-
-        {/* Per-project storage indicator removed — the global sidebar shows instance used/limit
-            (there is no per-project cap; one instance-level indicator is clearer UX). */}
-      </div>
-
       {/* ─── Main Content ───────────────────────────────────────────────── */}
       {/* The wrapper carries the drag handlers and the overlay. It does not
           scroll, so `inset` on the overlay is the region someone can see rather
@@ -710,6 +517,8 @@ export default function ProjectDetailPage() {
         onClick={() => setSelectedAsset(null)}
       >
         <div className="px-5 pt-3 pb-6 space-y-3">
+          {(showTrash || showShareLinks) && <button type="button" onClick={() => handleSelectFolder(null)} className="rounded-md px-2 py-1 text-sm text-text-secondary hover:bg-bg-hover">{t('library')}</button>}
+          {showShareLinks && selectedShareLink && <button type="button" onClick={toggleRightPanel} className="rounded-md px-2 py-1 text-sm text-text-secondary hover:bg-bg-hover">{rightPanelOpen ? navigation('hidePanel') : navigation('showPanel')}</button>}
           {/* Asset grid, Share links, or Trash view */}
           {showShareLinks && !selectedShareLink ? (
             <ShareLinksTable
@@ -814,19 +623,18 @@ export default function ProjectDetailPage() {
               currentFolderId={currentFolderId}
               projectId={projectId}
               projectName={project?.name ?? 'Project'}
+              heading={currentFolderId ? folderPath[folderPath.length - 1]?.name : project?.name}
               folderTree={tree ?? []}
               isLoading={loadingAssets}
               assignees={assigneesMap}
               thumbnails={thumbnails}
               versionCounts={versionCounts}
               authorNames={authorNames}
+              authors={authors}
               fileSizes={fileSizes}
               selectedAssetId={selectedAsset?.id}
               selectionShortcuts
               onDeselectAll={() => setSelectedAsset(null)}
-              // The toolbar's Upload menu, which this opens, is there only
-              // for a role that may upload.
-              onUpload={canUpload ? () => setUploadMenuOpen(true) : undefined}
               onAssetSelect={(asset, e) => {
                 e?.stopPropagation();
                 setSelectedAsset(asset as AssetResponse);
@@ -941,32 +749,13 @@ export default function ProjectDetailPage() {
                       <Button variant="secondary" size="sm" asChild>
                         <Link
                           href={`/projects/${projectId}/settings?tab=people`}
-                          aria-label="Members"
-                          title="Members"
+                          aria-label={t('members')}
+                          title={t('members')}
                         >
                           <Users className="h-4 w-4" />
                         </Link>
                       </Button>
-                      <Button variant="secondary" size="sm" asChild>
-                        <Link
-                          href={`/projects/${projectId}/settings`}
-                          aria-label="Project settings"
-                          title="Project settings"
-                        >
-                          <Settings className="h-4 w-4" />
-                        </Link>
-                      </Button>
                     </>
-                  )}
-                  {canShare && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => openShareDialog([], [])}
-                    >
-                      <Share2 className="h-4 w-4" />
-                      Share
-                    </Button>
                   )}
                   {canCreateFolder && (
                     <button
@@ -977,23 +766,23 @@ export default function ProjectDetailPage() {
                       }}
                     >
                       <FolderPlus className="h-4 w-4" />
-                      New Folder
+                      {t('newFolder')}
                     </button>
                   )}
-                  {canUpload && (
-                    <UploadMenu
-                      open={uploadMenuOpen}
-                      onOpenChange={setUploadMenuOpen}
-                      onPick={handlePick}
-                      trigger={
-                        <Button size="sm">
-                          <Upload className="h-4 w-4" />
-                          Upload
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        </Button>
-                      }
-                    />
+                  {canShare && (
+                    <Button variant="secondary" size="sm" onClick={() => openShareDialog([], [])}>
+                      <Share2 className="h-4 w-4" />
+                      {t('share')}
+                    </Button>
                   )}
+                  <DotsMenu items={<>
+                    {canManageMembers && <MenuAction icon={Settings} onSelect={() => router.push(`/projects/${projectId}/settings`)}>{t('projectSettings')}</MenuAction>}
+                    {canSeeShareLinks && <MenuAction icon={LinkIcon} onSelect={() => { setShowShareLinks(true); setShowTrash(false); setSelectedShareLink(null) }}>{t('shareLinks')}</MenuAction>}
+                    <MenuAction icon={Trash2} onSelect={() => { setShowTrash(true); setShowShareLinks(false); setSelectedShareLink(null) }}>{t('recentlyDeleted')}</MenuAction>
+                  </>}>
+                    <button type="button" aria-label={t('projectMenu')} className="flex h-9 w-9 items-center justify-center rounded-md text-text-secondary hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-accent"><MoreVertical className="h-4 w-4" /></button>
+                  </DotsMenu>
+
                 </>
               }
             />
@@ -1013,7 +802,7 @@ export default function ProjectDetailPage() {
       </div>
 
       {/* ─── Right Panel (Comments + Fields tabs, or Share Link Settings) ─ */}
-      {rightPanelOpen && (
+      {rightPanelOpen && showShareLinks && selectedShareLink && (
         <div
           className={cn(
             "hidden xl:flex w-[360px] flex-col border-l border-border bg-bg-secondary shrink-0",

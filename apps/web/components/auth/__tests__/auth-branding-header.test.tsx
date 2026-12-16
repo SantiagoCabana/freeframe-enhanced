@@ -29,7 +29,7 @@ describe('AuthBrandingHeader logo fallback', () => {
     const logo = screen.getByRole('img', { name: 'FreeFrame' })
     expect(container.querySelectorAll('img')).toHaveLength(1)
     expect(logo).toHaveAttribute('src', '/logo-full-dark.svg')
-    expect(logo).toHaveClass('themed-default-logo', 'h-12')
+    expect(logo).toHaveClass('themed-default-logo', 'h-9')
   })
 
   it('replaces a failed custom logo with the themed fallback', () => {

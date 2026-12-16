@@ -441,7 +441,7 @@ export function BrandingTab() {
         <div className="flex items-center justify-between gap-6 rounded-lg border border-border bg-bg-secondary p-4">
           <div className="min-w-0">
             <p className="text-sm font-medium text-text-primary">
-              Show &ldquo;Powered by FreeFrame&rdquo;
+              Show FreeFrame attribution
             </p>
             <p className="mt-0.5 text-xs text-text-tertiary">
               A small link to the project, bottom-right of the app and under the sign-in
@@ -493,7 +493,7 @@ export function BrandingTab() {
         open={resetOpen}
         onOpenChange={setResetOpen}
         title="Reset all branding?"
-        description='This clears your custom name, logos and accent color, and turns the "Powered by FreeFrame" badge back on.'
+        description="This clears your custom name, logos and accent color, and turns the FreeFrame attribution badge back on."
         confirmLabel="Reset"
         variant="danger"
         loading={resetting}

@@ -9,15 +9,17 @@
  * grid stands in as the toolbar actions it is handed.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
+import userEvent from '@testing-library/user-event'
 
 const project = { id: 'p1', name: 'Launch film', is_public: false }
 
-const { state } = vi.hoisted(() => ({ state: { role: 'owner' } }))
+const { state, push } = vi.hoisted(() => ({ state: { role: 'owner' }, push: vi.fn() }))
 
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'p1' }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push, replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }))
 vi.mock('swr', () => ({
@@ -99,16 +101,19 @@ beforeEach(() => {
 })
 
 describe('the project toolbar', () => {
-  it("links the owner's Members button to the People tab, and Settings to the page", () => {
+  it("links Members and opens Settings from the menu", async () => {
     renderPage()
     expect(screen.getByRole('link', { name: 'Members' })).toHaveAttribute('href', '/projects/p1/settings?tab=people')
-    expect(screen.getByRole('link', { name: 'Project settings' })).toHaveAttribute('href', '/projects/p1/settings')
+    await userEvent.click(screen.getByRole('button', { name: 'Project menu' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Project settings' }))
+    expect(push).toHaveBeenCalledWith('/projects/p1/settings')
   })
 
-  it('shows neither to anyone else', () => {
+  it('shows neither to anyone else', async () => {
     state.role = 'editor'
     renderPage()
     expect(screen.queryByRole('link', { name: 'Members' })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Project settings' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Project menu' }))
+    expect(screen.queryByRole('menuitem', { name: 'Project settings' })).toBeNull()
   })
 })

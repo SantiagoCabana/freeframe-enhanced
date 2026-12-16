@@ -9,7 +9,12 @@
  * not in the count.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
-import { render, screen, within, waitFor } from '@testing-library/react'
+import { render as baseRender, screen, within, waitFor } from '@testing-library/react'
+import { NextIntlClientProvider } from 'next-intl'
+import messages from '@/messages/en.json'
+import type { ReactElement } from 'react'
+
+const render = (element: ReactElement) => baseRender(<NextIntlClientProvider locale="en" messages={messages}>{element}</NextIntlClientProvider>)
 import userEvent from '@testing-library/user-event'
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/projects' }))

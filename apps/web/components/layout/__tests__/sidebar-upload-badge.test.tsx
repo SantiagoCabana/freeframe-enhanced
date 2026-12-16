@@ -6,7 +6,8 @@
  * another click, which is what the badge tells them.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, act } from '@testing-library/react'
+import { screen, act } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/projects' }))
 const { stable } = vi.hoisted(() => ({

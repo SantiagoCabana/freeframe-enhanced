@@ -9,7 +9,8 @@
  * real player and provider can run (share-sheet-transport.test.tsx).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, within, act } from '@testing-library/react'
+import { screen, fireEvent, within, act } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 const { asset, togglePlayback } = vi.hoisted(() => ({
   asset: {

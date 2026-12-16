@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { useTranslations } from 'next-intl'
 import * as Popover from '@radix-ui/react-popover'
 import { ArrowUpDown, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -17,16 +18,16 @@ export interface SortOption<K extends string> {
 export const dateDirectionLabels: Record<SortDirection, string> = { asc: 'Oldest', desc: 'Newest' }
 const alphabeticalDirectionLabels: Record<SortDirection, string> = { asc: 'A-Z', desc: 'Z-A' }
 
-const sortOptions: SortOption<SortKey>[] = [
-  { value: 'custom', label: 'Custom' },
-  { value: 'date', label: 'Date', directionLabels: dateDirectionLabels },
-  { value: 'name', label: 'Name' },
-  { value: 'status', label: 'Status' },
-  { value: 'type', label: 'Type' },
-]
-
 export function SortPopover() {
+  const t = useTranslations('library')
   const { sortKey, setSortKey, sortDirection, toggleSortDirection } = useViewStore()
+  const sortOptions: SortOption<SortKey>[] = [
+    { value: 'custom', label: t('custom') },
+    { value: 'date', label: t('date'), directionLabels: { asc: t('oldest'), desc: t('newest') } },
+    { value: 'name', label: t('name') },
+    { value: 'status', label: t('status') },
+    { value: 'type', label: t('type') },
+  ]
 
   return (
     <SortPopoverView
@@ -54,6 +55,7 @@ export function SortPopoverView<K extends string>({
   onSortKeyChange: (key: K) => void
   onToggleDirection: () => void
 }) {
+  const t = useTranslations('library')
   const activeLabel = options.find((o) => o.value === sortKey)?.label ?? options[0]?.label
 
   return (
@@ -61,7 +63,7 @@ export function SortPopoverView<K extends string>({
       <Popover.Trigger asChild>
         <button className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-sm text-text-secondary hover:text-text-primary hover:bg-white/5 transition-colors">
           <ArrowUpDown className="h-4 w-4" />
-          <span>Sorted by</span>
+          <span>{t('sortedBy')}</span>
           <span className="text-text-primary font-medium">{activeLabel}</span>
         </button>
       </Popover.Trigger>

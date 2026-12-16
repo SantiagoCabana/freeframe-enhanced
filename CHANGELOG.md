@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Use consistent card aspect ratios in the library and shared folders, and preview one cover framing guide at a time.
+- Keep folder and video thumbnails aligned with the selected library aspect ratio.
+- Allow editors to preview and frame a JPEG, PNG or WebP video cover before uploading it from the web without enabling direct storage PUTs.
+- Always show library video card information and display the available video duration in both the library and recent videos.
+- Fix library video and folder cards at the small size, including recent videos.
+- Show recent accessible videos above projects on the library home page.
+- Replace the project sidebar with compact navigation for the library, share links and recently deleted items.
+- Place the library search in the global header and navigation breadcrumbs below it.
+- Format the video embed snippet for easier reading and copying.
+
+- Preserve API proxy prefixes in embed stream URLs and relative media responses.
+- Show the current project or folder name above its library controls and translate the video sharing panel.
+- Open videos with a single click in the library and simplify the card hover treatment.
+- Detect the browser language and allow choosing English or Spanish from the profile menu; initial translation coverage includes navigation, sign-in and video details.
+- Refine project video cards and hide the library's comments and fields sidebar while keeping share-link settings available.
+- Use a shorter embed snippet backed by a documented external FreeFrame player script.
+- The web interface avoids creating a second direct link for a video and preserves any existing links.
+- Show the existing download and comment permissions in the video sharing panel.
+- Make direct share-link tokens available for classroom integration from the video sharing menu.
+- Show video details, description and saved covers below the player, keeping sharing in the side panel.
+- The attribution badge uses the FreeFrame vector mark and identifies the FreeFrame Enhanced fork.
+- Editors can rename an existing video from its detail panel without processing or replacing the media.
+- Editors can select a previously saved video cover from the web without enabling direct storage uploads.
+- Bring the video review layout and navigation closer to the desktop application's spacing, while retaining review, sharing, and existing permissions.
+- Refine the library and folder layout and clarify that unavailable videos are prepared in the desktop app, not processed by the web server.
+- Align the web light and dark palettes with the desktop app while preserving users' existing theme preferences.
+- Web sign-in now uses email and password only; accounts without a password need an administrator to provide a secure onboarding method.
+- La copia de prueba de Electron permite indicar una URL HTTPS de FreeFrame al iniciar sesión.
+- Begin refreshing the web library layout with a larger search bar and widescreen project covers, while preserving existing project and review actions.
+
 ### Fork deployment defaults
 - Begin integrating Electron/Ingest into the API with authenticated global search; upload, thumbnail and trash operations still require the separate Ingest service.
 - Comment exports exclude replies below deleted comments, matching the visible thread tree.

@@ -573,7 +573,7 @@ export function VideoPlayer({
   
             <button
               onClick={handleSpeedCycle}
-              className="flex h-7 items-center justify-center rounded px-1.5 text-xs font-medium text-text-secondary hover:bg-bg-hover hover:text-text-primary transition-colors tabular-nums"
+              className="flex h-8 min-w-11 items-center justify-center rounded-md border border-border bg-bg-tertiary px-2 text-xs font-medium text-text-primary transition-colors hover:border-border-focus hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-accent tabular-nums"
               aria-label="Playback speed"
             >
               {speedLabel}
@@ -598,7 +598,7 @@ export function VideoPlayer({
         <div className="relative" ref={timeFormatRef}>
           <button
             onClick={() => setTimeFormatOpen((p) => !p)}
-            className="flex items-center gap-1.5 rounded-md bg-bg-tertiary px-3 py-1 hover:bg-bg-hover transition-colors"
+            className="flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-bg-tertiary px-3 py-1 transition-colors hover:border-border-focus hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-accent"
           >
             <span className="font-mono text-sm text-text-primary tabular-nums tracking-wide">
               {timeFormat === "timecode" ? (
@@ -619,7 +619,7 @@ export function VideoPlayer({
             />
           </button>
           {timeFormatOpen && (
-            <div className="absolute bottom-full left-1/2 -translate-x-1/2 slide-in-from-left-1/2 mb-2 z-50 w-48 rounded-xl border border-white/10 bg-[#2a2a30] shadow-2xl py-1.5 animate-in fade-in zoom-in-95 duration-100">
+            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-48 rounded-xl border border-border bg-bg-elevated py-1.5 shadow-2xl">
               <div className="px-3 py-2 text-[11px] text-text-tertiary uppercase tracking-wider font-medium">
                 Time Format
               </div>
@@ -636,7 +636,7 @@ export function VideoPlayer({
                     "flex w-full items-center justify-between px-3 py-2 text-[13px] transition-colors",
                     timeFormat === item.id
                       ? "text-text-primary"
-                      : "text-text-secondary hover:bg-white/5",
+                      : "text-text-secondary hover:bg-bg-hover",
                   )}
                   onClick={() => {
                     setTimeFormat(item.id);
@@ -734,7 +734,7 @@ export function VideoPlayer({
             <select
               value={selectedQuality}
               onChange={(e) => setQuality(parseInt(e.target.value, 10))}
-              className="bg-transparent text-text-secondary text-xs border border-border rounded px-1.5 py-1 cursor-pointer shrink-0 hover:text-text-primary transition-colors"
+              className="min-h-8 cursor-pointer shrink-0 rounded-md border border-border bg-bg-tertiary px-2 text-xs text-text-primary transition-colors hover:border-border-focus hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-accent"
               aria-label="Quality"
             >
               <option value={-1} className="bg-bg-secondary">

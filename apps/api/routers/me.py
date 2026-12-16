@@ -7,7 +7,7 @@ from typing import Optional
 from ..database import get_db
 from ..middleware.auth import get_current_user
 from ..models.user import User
-from ..models.asset import Asset
+from ..models.asset import Asset, AssetType
 from ..models.folder import Folder
 from ..models.project import Project, ProjectMember
 from ..models.share import AssetShare
@@ -28,6 +28,7 @@ def list_my_assets(
     limit: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    asset_type: Optional[AssetType] = None,
 ):
     if filter == "owned":
         query = db.query(Asset).filter(
@@ -98,6 +99,8 @@ def list_my_assets(
 
     # Nothing from a project in the trash, whichever filter found it.
     query = query.join(Project, Project.id == Asset.project_id).filter(Project.deleted_at.is_(None))
+    if asset_type is not None:
+        query = query.filter(Asset.asset_type == asset_type)
 
     # Apply search filter
     if q and q.strip():

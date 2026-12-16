@@ -2,22 +2,13 @@
 
 import * as React from 'react'
 import { usePathname } from 'next/navigation'
-import { Search, ChevronRight, PanelRightClose, PanelRightOpen } from 'lucide-react'
+import { Search, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
-import { cn } from '@/lib/utils'
-import { useViewStore } from '@/stores/view-store'
 import { useBreadcrumbStore } from '@/stores/breadcrumb-store'
+import { useTranslations } from 'next-intl'
 
 interface HeaderProps {
   onSearchOpen: () => void
-}
-
-const LABEL_MAP: Record<string, string> = {
-  projects: 'Projects',
-  notifications: 'Notifications',
-  settings: 'Settings',
-  new: 'New',
-  upload: 'Upload',
 }
 
 /** Looks like a UUID (8-4-4-4-12 hex) */
@@ -31,7 +22,7 @@ function isUuid(s: string): boolean {
  */
 const SKIP_SEGMENTS = new Set(['assets', 'collections'])
 
-function buildBreadcrumbs(pathname: string, dynamicLabels: Record<string, string>): { label: string; href: string }[] {
+function buildBreadcrumbs(pathname: string, dynamicLabels: Record<string, string>, labels: Record<string, string>): { label: string; href: string }[] {
   const segments = pathname.split('/').filter(Boolean)
   const crumbs: { label: string; href: string }[] = []
 
@@ -44,7 +35,7 @@ function buildBreadcrumbs(pathname: string, dynamicLabels: Record<string, string
     if (isUuid(segment) && !dynamicLabels[segment]) continue
     const label =
       dynamicLabels[segment] ??
-      LABEL_MAP[segment] ??
+      labels[segment] ??
       segment.charAt(0).toUpperCase() + segment.slice(1).replace(/-/g, ' ')
     crumbs.push({ label, href: path })
   }
@@ -53,74 +44,34 @@ function buildBreadcrumbs(pathname: string, dynamicLabels: Record<string, string
 }
 
 export function Header({ onSearchOpen }: HeaderProps) {
+  const t = useTranslations('navigation')
   const pathname = usePathname()
-  const { rightPanelOpen, toggleRightPanel } = useViewStore()
   const { labels, extraCrumbs } = useBreadcrumbStore()
-  const urlCrumbs = buildBreadcrumbs(pathname, labels)
+  const urlCrumbs = buildBreadcrumbs(pathname, labels, { projects: t('projects'), notifications: t('notifications'), settings: t('settings'), new: t('new'), upload: t('upload') })
   const breadcrumbs = [...urlCrumbs, ...extraCrumbs.map((c) => ({ label: c.label, href: c.href ?? '' }))]
 
   return (
-    <header className="sticky top-0 z-20 flex h-11 items-center justify-between border-b border-border bg-bg-primary/90 backdrop-blur-sm px-4">
-      {/* Breadcrumbs */}
-      <nav className="flex items-center gap-1 text-[13px]">
-        {breadcrumbs.map((crumb, index) => {
-          const isLast = index === breadcrumbs.length - 1
-          return (
-            <React.Fragment key={`${crumb.href}-${index}`}>
-              {index > 0 && (
-                <ChevronRight className="h-3 w-3 text-text-tertiary" />
-              )}
-              {isLast ? (
-                <span className="font-medium text-text-primary">{crumb.label}</span>
-              ) : crumb.href ? (
-                <Link
-                  href={crumb.href}
-                  className="text-text-tertiary hover:text-text-secondary transition-colors"
-                >
-                  {crumb.label}
-                </Link>
-              ) : (
-                <span className="text-text-tertiary">{crumb.label}</span>
-              )}
-            </React.Fragment>
-          )
-        })}
+    <div className="sticky top-0 z-20 border-b border-border bg-bg-primary">
+    <header className="flex h-14 items-center gap-4 px-4">
+      <nav aria-label={t('breadcrumbs')} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap text-[13px]">
+        {breadcrumbs.map((crumb, index) => (
+          <React.Fragment key={`${crumb.href}-${index}`}>
+            {index > 0 && <ChevronRight className="h-3 w-3 shrink-0 text-text-tertiary" />}
+            {index === breadcrumbs.length - 1 ? <span className="font-medium text-text-primary">{crumb.label}</span> : crumb.href ? <Link href={crumb.href} className="text-text-tertiary hover:text-text-secondary">{crumb.label}</Link> : <span className="text-text-tertiary">{crumb.label}</span>}
+          </React.Fragment>
+        ))}
       </nav>
-
-      {/* Right side actions */}
-      <div className="flex items-center gap-1.5">
-        {/* Search trigger */}
-        <button
-          onClick={onSearchOpen}
-          className="flex items-center gap-1.5 rounded-md border border-border bg-bg-secondary/60 px-2.5 py-1 text-xs text-text-tertiary hover:border-border-focus hover:text-text-secondary transition-colors"
-        >
-          <Search className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Search</span>
-          <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded border border-border bg-bg-tertiary/50 px-1 py-0.5 font-mono text-[10px] text-text-tertiary">
-            <span>⌘</span>K
-          </kbd>
-        </button>
-
-        {/* Panel toggle — only on project detail pages, not the listing */}
-        {pathname !== '/projects' && (
-          <button
-            onClick={toggleRightPanel}
-            className={cn(
-              'flex h-7 w-7 items-center justify-center rounded-md transition-colors',
-              rightPanelOpen
-                ? 'text-text-primary bg-accent-muted'
-                : 'text-text-tertiary hover:bg-bg-hover hover:text-text-primary',
-            )}
-            title={rightPanelOpen ? 'Hide panel' : 'Show panel'}
-          >
-            {rightPanelOpen ? (
-              <PanelRightClose className="h-4 w-4" />
-            ) : (
-              <PanelRightOpen className="h-4 w-4" />
-            )}
-          </button>
-        )}
-      </div>
+      <button
+        type="button"
+        aria-label={t('search')}
+        onClick={onSearchOpen}
+        className="flex h-9 min-w-0 w-2/5 max-w-lg items-center gap-2 rounded-lg border border-border bg-bg-secondary px-3 text-left text-sm text-text-tertiary transition-colors hover:border-border-focus hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        <Search className="h-4 w-4 shrink-0" />
+        <span className="truncate">{t('search')}</span>
+        <kbd className="ml-auto hidden shrink-0 rounded border border-border px-1 text-[10px] sm:inline-flex">⌘ K</kbd>
+      </button>
     </header>
+    </div>
   )
 }

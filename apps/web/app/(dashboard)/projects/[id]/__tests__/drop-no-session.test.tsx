@@ -9,7 +9,8 @@
  * Everything but the page, the drop region and the upload store is replaced.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, createEvent } from '@testing-library/react'
+import { screen, fireEvent, createEvent } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 const project = { id: 'p1', name: 'Launch film', is_public: false }
 

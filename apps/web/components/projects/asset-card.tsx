@@ -1,11 +1,13 @@
 'use client'
 
 import * as React from 'react'
+import { useTranslations } from 'next-intl'
 import { Film, Music, Image as ImageIcon, Images, MoreHorizontal, Check } from 'lucide-react'
 import { cn, formatRelativeTime, formatBytes } from '@/lib/utils'
-import type { Asset, AssetType, DownloadOption, User } from '@/types'
+import type { Asset, AssetResponse, AssetType, DownloadOption, User } from '@/types'
 import { ContextMenuArea, DotsMenu } from '@/components/shared/item-menu'
 import { CommentCountBadge } from '@/components/shared/comment-count-badge'
+import { Avatar } from '@/components/shared/avatar'
 import { AssetMenuItems } from './menus/asset-menu'
 import type { AspectRatio, ThumbnailScale, TitleLines } from '@/stores/view-store'
 
@@ -16,8 +18,8 @@ const assetTypeIcons: Record<AssetType, React.ElementType> = {
   image_carousel: Images,
 }
 
-const aspectMap = {
-  landscape: 'aspect-[16/10]',
+export const aspectMap = {
+  landscape: 'aspect-video',
   square: 'aspect-square',
   portrait: 'aspect-[3/4]',
 }
@@ -28,9 +30,11 @@ interface AssetCardProps {
   versionCount?: number
   assignee?: User | null
   authorName?: string
+  author?: User
   thumbnailUrl?: string | null
   commentCount?: number
   duration?: number | null
+  dateLabel?: string
   selected?: boolean
   onSelect?: (e: React.MouseEvent) => void
   onDragStart?: (e: React.DragEvent) => void
@@ -72,9 +76,11 @@ export function AssetCard({
   versionCount = 1,
   assignee,
   authorName,
+  author,
   thumbnailUrl,
   commentCount,
   duration,
+  dateLabel,
   selected = false,
   onSelect,
   onDragStart,
@@ -93,6 +99,8 @@ export function AssetCard({
   thumbnailScale = 'fit',
   className,
 }: AssetCardProps) {
+  const t = useTranslations('library')
+  const videoDuration = duration ?? (asset as Partial<AssetResponse>).latest_version?.files?.find((file) => file.duration_seconds != null)?.duration_seconds
   const TypeIcon = assetTypeIcons[asset.asset_type]
   const lineClamp = titleLines === '1' ? 'line-clamp-1' : titleLines === '2' ? 'line-clamp-2' : 'line-clamp-3'
   const [imgError, setImgError] = React.useState(false)
@@ -115,17 +123,17 @@ export function AssetCard({
       draggable
       onDragStart={onDragStart}
       className={cn(
-        'group flex flex-col rounded-lg overflow-hidden transition-all duration-150 cursor-pointer',
+        'group flex flex-col overflow-hidden rounded-lg bg-bg-primary transition-colors duration-150 cursor-pointer',
         'border-2',
         selected
           ? 'border-accent bg-accent/5 shadow-lg shadow-accent/10'
-          : 'border-transparent [@media(hover:hover)]:hover:border-border-focus',
+          : 'border-transparent [@media(hover:hover)]:hover:bg-bg-hover',
         className,
       )}
     >
       {/* Thumbnail area */}
       <div className={cn(
-        'relative w-full bg-bg-tertiary overflow-hidden flex items-center justify-center',
+        'relative flex w-full items-center justify-center overflow-hidden rounded-lg bg-bg-tertiary',
         aspectMap[aspectRatio],
       )}>
         {thumbnailUrl && !imgError ? (
@@ -135,7 +143,7 @@ export function AssetCard({
             alt={asset.name}
             onError={() => setImgError(true)}
             className={cn(
-              'h-full w-full transition-transform duration-200 [@media(hover:hover)]:group-hover:scale-[1.02]',
+              'absolute inset-0 h-full w-full',
               thumbnailScale === 'fill' ? 'object-cover' : 'object-contain',
             )}
           />
@@ -150,6 +158,8 @@ export function AssetCard({
         {/* Selection checkbox — top-left */}
         {onSelect && (
           <button
+            aria-label={t(selected ? 'deselect' : 'select', { name: asset.name })}
+            aria-pressed={selected}
             onClick={(e) => { e.stopPropagation(); onSelect(e) }}
             className={cn(
               'absolute top-2 left-2 h-5 w-5 rounded flex items-center justify-center transition-all',
@@ -163,9 +173,9 @@ export function AssetCard({
         )}
 
         {/* Duration badge — bottom-right (for video/audio) */}
-        {duration != null && duration > 0 && (
+        {videoDuration != null && Number.isFinite(videoDuration) && videoDuration > 0 && (
           <span className="absolute bottom-2 right-2 rounded bg-black/70 px-1.5 py-0.5 text-2xs font-medium text-white tabular-nums backdrop-blur-sm">
-            {formatDuration(duration)}
+            {formatDuration(videoDuration)}
           </span>
         )}
 
@@ -175,17 +185,17 @@ export function AssetCard({
 
       {/* Info section */}
       {showInfo && (
-        <div className="flex flex-col gap-1 px-2 pt-2 pb-1.5">
+        <div className="relative px-2 py-2 pr-10">
           {/* Title + context menu */}
-          <div className="flex items-start justify-between gap-1">
+          <div>
             <p className={cn('text-sm font-medium text-text-primary leading-tight', lineClamp)}>
               {asset.name}
             </p>
             <DotsMenu items={menuItems}>
               <button
-                aria-label={`${asset.name} menu`}
+                aria-label={t('menu', { name: asset.name })}
                 onClick={(e) => e.stopPropagation()}
-                className="shrink-0 h-5 w-5 flex items-center justify-center rounded text-text-tertiary opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 data-[state=open]:opacity-100 [@media(hover:hover)]:hover:bg-bg-hover [@media(hover:hover)]:hover:text-text-primary transition-all outline-none"
+                className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded text-text-tertiary hover:bg-bg-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-accent transition-colors"
               >
                 <MoreHorizontal className="h-3.5 w-3.5" />
               </button>
@@ -193,11 +203,14 @@ export function AssetCard({
           </div>
 
           {/* Author + date + file size row */}
-          <p className="text-2xs text-text-tertiary line-clamp-1">
-            {showUploader && authorName && <span>{authorName} &bull; </span>}
-            {formatRelativeTime(asset.created_at)}
-            {showFileSize && fileSize ? <span> &bull; {formatBytes(fileSize)}</span> : null}
-          </p>
+          <div className="mt-1 flex min-w-0 items-center gap-1.5 text-2xs text-text-tertiary">
+            {showUploader && (author?.name || authorName) && <Avatar src={author?.avatar_url} color={author?.avatar_color} name={author?.name || authorName} size="sm" className="h-5 w-5" />}
+            <p className="min-w-0 truncate">
+              {showUploader && (author?.name || authorName) && <span>{author?.name || authorName} &bull; </span>}
+              {dateLabel ?? formatRelativeTime(asset.created_at)}
+              {showFileSize && fileSize ? <span> &bull; {formatBytes(fileSize)}</span> : null}
+            </p>
+          </div>
         </div>
       )}
     </div>

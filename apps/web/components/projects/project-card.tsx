@@ -34,10 +34,10 @@ export function ProjectCard({
       <div className={cn('group relative', className)}>
         <Link
           href={`/projects/${project.id}`}
-          className="block rounded-xl overflow-hidden bg-bg-secondary border border-border hover:border-accent/40 transition-all duration-200 hover:shadow-lg hover:shadow-black/10"
+          className="block overflow-hidden rounded-xl border border-border bg-bg-secondary transition-all duration-200 hover:border-accent/40 hover:shadow-lg hover:shadow-black/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
-          {/* Square poster area */}
-          <div className="relative aspect-square w-full overflow-hidden">
+          {/* Wide covers match the desktop video library. */}
+          <div className="relative aspect-video w-full overflow-hidden">
             <ProjectPoster project={project} />
 
             {/* Bottom gradient overlay for text */}

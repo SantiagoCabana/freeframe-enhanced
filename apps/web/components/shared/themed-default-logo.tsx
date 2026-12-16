@@ -2,7 +2,7 @@ import type { ComponentPropsWithoutRef } from 'react'
 import { withBasePath } from '@/lib/base-path'
 import { cn } from '@/lib/utils'
 
-type LogoVariant = 'icon' | 'full'
+type LogoVariant = 'icon' | 'full' | 'mark'
 
 type LogoAccessibility =
   | { decorative: true; alt?: never }
@@ -18,6 +18,7 @@ export type ThemedDefaultLogoProps = Omit<
 const LOGO_SOURCES: Record<LogoVariant, string> = {
   icon: '/logo-icon-dark.png',
   full: '/logo-full-dark.svg',
+  mark: '/logo-mark.svg',
 }
 
 /**

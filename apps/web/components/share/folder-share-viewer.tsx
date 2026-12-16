@@ -175,9 +175,10 @@ async function handleDownloadAll(
 interface SubfolderCardProps {
   subfolder: FolderShareSubfolder
   onClick: (subfolder: FolderShareSubfolder) => void
+  aspectClass: string
 }
 
-function SubfolderCard({ subfolder, onClick }: SubfolderCardProps) {
+function SubfolderCard({ subfolder, onClick, aspectClass }: SubfolderCardProps) {
   const thumbs = subfolder.thumbnail_urls ?? []
 
   return (
@@ -186,7 +187,7 @@ function SubfolderCard({ subfolder, onClick }: SubfolderCardProps) {
       onClick={() => onClick(subfolder)}
     >
       {/* Thumbnail area */}
-      <div className="w-full aspect-[16/10] relative overflow-hidden bg-bg-tertiary">
+      <div className={cn('w-full relative overflow-hidden bg-bg-tertiary', aspectClass)}>
         {thumbs.length === 0 ? (
           <div className="absolute inset-0 flex items-center justify-center">
             <Folder className="h-10 w-10 text-text-tertiary" />
@@ -264,7 +265,7 @@ interface AssetGridCardProps {
   showCardInfo?: boolean
 }
 
-function AssetGridCard({ asset, allowDownload, token, shareSession, isSelected, onSelect, onOpen, aspectClass = 'aspect-[16/10]', thumbnailScale = 'fill', showCardInfo = true }: AssetGridCardProps) {
+function AssetGridCard({ asset, allowDownload, token, shareSession, isSelected, onSelect, onOpen, aspectClass = 'aspect-video', thumbnailScale = 'fill', showCardInfo = true }: AssetGridCardProps) {
   const TypeIcon = getAssetTypeIcon(asset.asset_type)
   const [imgError, setImgError] = React.useState(false)
 
@@ -700,7 +701,7 @@ export function FolderShareViewer({
     ? 'aspect-square'
     : aspectRatio === 'portrait'
     ? 'aspect-[3/4]'
-    : 'aspect-[16/10]'
+    : 'aspect-video'
 
   // Apply share link theme (overrides user's global theme on the share page)
   useShareAppearance(accentColor, isDark)
@@ -1027,6 +1028,7 @@ export function FolderShareViewer({
                       <div className={cn('grid gap-3 mt-2', gridCols)}>
                         {filteredSubfolders.map((subfolder) => (
                           <SubfolderCard
+                            aspectClass={aspectClass}
                             key={subfolder.id}
                             subfolder={subfolder}
                             onClick={navigateToSubfolder}

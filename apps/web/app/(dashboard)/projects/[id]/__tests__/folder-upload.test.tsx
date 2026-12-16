@@ -15,7 +15,8 @@
  * and the upload store is replaced.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, createEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, createEvent, waitFor } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 import userEvent from '@testing-library/user-event'
 
 const project = { id: 'p1', name: 'Launch film', is_public: false }
@@ -167,12 +168,10 @@ describe('dropping a folder on the project page', () => {
 })
 
 describe('the Upload button', () => {
-  it('explains external preparation without offering file pickers', async () => {
+  it('does not offer a web upload or file pickers', () => {
     render(page())
 
-    await userEvent.click(screen.getByRole('button', { name: 'Upload' }))
-
-    expect(screen.getByText(/Electron\/Ingest/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull()
     expect(document.querySelector('input[type="file"]')).toBeNull()
     expect(screen.queryByText('Upload asset')).toBeNull()
     expect(screen.queryByText(/Drag files and folders/)).toBeNull()
@@ -185,22 +184,20 @@ describe('the Upload button', () => {
     expect(api.post).not.toHaveBeenCalled()
   })
 
-  it('opens the same menu from the empty state’s Upload button', async () => {
+  it('does not offer upload from the empty state', () => {
     render(page())
 
-    await userEvent.click(screen.getByRole('button', { name: 'Upload your first asset' }))
-
-    expect(await screen.findByText(/Electron\/Ingest/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Upload your first asset' })).toBeNull()
   })
 })
 
 describe('who is offered an upload', () => {
-  it.each(['owner', 'editor'])('a project %s gets preparation guidance without inputs', (role) => {
+  it.each(['owner', 'editor'])('a project %s does not get upload controls', (role) => {
     member.role = role
     render(page())
 
-    expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Upload your first asset' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Upload your first asset' })).toBeNull()
     expect(screen.queryByTestId('upload-files-input')).toBeNull()
     expect(screen.queryByTestId('upload-folder-input')).toBeNull()
   })

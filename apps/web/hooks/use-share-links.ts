@@ -6,7 +6,7 @@ import type { ShareLinkListItem, ShareLink, ShareLinkActivity } from "@/types"
 
 /** With `assetId`, each link also says whether it shows that asset (`contains_asset`). */
 export function useShareLinks(projectId: string, assetId?: string) {
-  const { data, mutate, isLoading } = useSWR<ShareLinkListItem[]>(
+  const { data, error, mutate, isLoading } = useSWR<ShareLinkListItem[]>(
     projectId
       ? `/projects/${projectId}/share-links${assetId ? `?asset_id=${assetId}` : ""}`
       : null,
@@ -44,6 +44,7 @@ export function useShareLinks(projectId: string, assetId?: string) {
   return {
     shareLinks: data ?? [],
     isLoading,
+    error,
     mutateShareLinks: mutate,
     toggleEnabled,
     updateShareLink,

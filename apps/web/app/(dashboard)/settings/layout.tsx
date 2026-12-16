@@ -30,17 +30,17 @@ export default function SettingsLayout({
   const { user, isSuperAdmin } = useAuthStore()
 
   return (
-    <div className="flex h-full">
+    <div className="flex min-h-full flex-col md:h-full md:flex-row">
       {/* Settings Sidebar */}
-      <aside className="w-56 border-r border-border bg-bg-secondary shrink-0">
-        <div className="p-4 border-b border-border">
-          <h2 className="text-sm font-semibold text-text-primary">Settings</h2>
+      <aside className="shrink-0 border-b border-border bg-bg-secondary md:w-60 md:border-b-0 md:border-r">
+        <div className="border-b border-border px-5 py-5">
+          <h2 className="text-lg font-semibold text-text-primary">Settings</h2>
           <p className="text-xs text-text-tertiary mt-0.5">
             {user?.name ?? 'User'}
           </p>
         </div>
 
-        <nav className="p-2 space-y-0.5">
+        <nav aria-label="Settings" className="flex gap-1 overflow-x-auto p-3 md:block md:space-y-1">
           {settingsNavItems.map((item) => {
             // Hide admin-only items from non-admins
             if (item.adminOnly && !isSuperAdmin) return null
@@ -53,9 +53,9 @@ export default function SettingsLayout({
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  'flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors',
+                  'flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition-colors',
                   isActive
-                    ? 'bg-bg-hover text-text-primary font-medium'
+                    ? 'bg-accent-muted text-text-primary font-medium'
                     : 'text-text-secondary hover:bg-bg-hover/70 hover:text-text-primary',
                 )}
               >

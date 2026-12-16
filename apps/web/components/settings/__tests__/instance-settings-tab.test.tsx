@@ -22,7 +22,6 @@ function deferred() {
   return { promise, resolve }
 }
 const limitInput = () => screen.getByLabelText(/storage limit/i) as HTMLInputElement
-const modeSelect = () => screen.getByLabelText(/default sign-in method/i)
 const originalsSelect = () => screen.getByLabelText(/outside a project/i)
 
 describe('InstanceSettingsTab', () => {
@@ -38,39 +37,11 @@ describe('InstanceSettingsTab', () => {
   })
 
   describe('sign-in method', () => {
-    it('saves only the sign-in method and updates branding', async () => {
+    it('shows password sign-in without exposing an obsolete magic-code setting', () => {
       render(<InstanceSettingsTab />)
-      fireEvent.change(modeSelect(), { target: { value: 'password' } })
-      await waitFor(() => expect(useBrandingStore.getState().defaultLoginMode).toBe('password'))
-      expect(put).toHaveBeenCalledTimes(1)
-      expect(put).toHaveBeenCalledWith('/instance/branding', { default_login_mode: 'password' })
-      expect(screen.getByText('Saved')).toBeInTheDocument()
-    })
-    it('disables the control with its new value while saving', async () => {
-      const d = deferred()
-      put.mockReturnValue(d.promise)
-      render(<InstanceSettingsTab />)
-      fireEvent.change(modeSelect(), { target: { value: 'password' } })
-      expect(modeSelect()).toHaveValue('password')
-      expect(modeSelect()).toBeDisabled()
-      d.resolve({})
-      await waitFor(() => expect(modeSelect()).not.toBeDisabled())
-      expect(modeSelect()).toHaveValue('password')
-    })
-    it('reverts and reports failed saves without changing branding', async () => {
-      put.mockRejectedValue(new Error('nope'))
-      render(<InstanceSettingsTab />)
-      fireEvent.change(modeSelect(), { target: { value: 'password' } })
-      await waitFor(() => expect(screen.getByText('nope')).toBeInTheDocument())
-      expect(modeSelect()).toHaveValue('magic_code')
-      expect(modeSelect()).not.toBeDisabled()
-      expect(useBrandingStore.getState().defaultLoginMode).toBe('magic_code')
-      expect(screen.queryByText('Saved')).not.toBeInTheDocument()
-    })
-    it('waits for branding to load', () => {
-      useBrandingStore.setState({ loaded: false, fetchBranding: vi.fn() })
-      render(<InstanceSettingsTab />)
-      expect(modeSelect()).toBeDisabled()
+      expect(screen.getByText(/web sign-in uses email and password/i)).toBeInTheDocument()
+      expect(screen.queryByLabelText(/default sign-in method/i)).not.toBeInTheDocument()
+      expect(put).not.toHaveBeenCalled()
     })
   })
 

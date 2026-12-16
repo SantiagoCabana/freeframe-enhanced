@@ -18,6 +18,7 @@ vi.mock('@/lib/branding-server', () => ({
 vi.mock('next/font/google', () => ({
   DM_Sans: () => ({ variable: 'font-dm-sans', className: 'font-dm-sans' }),
 }))
+vi.mock('@/lib/locale-server', () => ({ getInitialLocale: async () => 'en' }))
 
 import RootLayout, { dynamic } from '../layout'
 

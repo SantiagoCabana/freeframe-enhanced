@@ -77,6 +77,7 @@ export function NameDialog({
           <form onSubmit={handleSubmit} className="mt-3 space-y-3">
             <Input
               ref={inputRef}
+              aria-label={title}
               value={value}
               onChange={(e) => setValue(e.target.value)}
               placeholder={placeholder}

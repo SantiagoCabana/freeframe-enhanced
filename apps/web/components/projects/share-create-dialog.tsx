@@ -35,7 +35,7 @@ import {
   DEFAULT_SHARE_APPEARANCE,
   appearanceFromView,
 } from '@/components/projects/share-appearance-fields'
-import type { AssetResponse, Folder, ShareLink, ShareLinkAppearance } from '@/types'
+import type { AssetResponse, Folder, ShareLink, ShareLinkAppearance, ShareLinkListItem } from '@/types'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1237,6 +1237,13 @@ export function ShareCreateDialog({
 
       // Check if a specific item is selected (single asset or single folder)
       const items = Array.from(selectedItems.values())
+
+      if (items.length === 1 && items[0].type === 'asset' && items[0].assetType === 'video') {
+        const links = await api.get<ShareLinkListItem[]>(`/projects/${projectId}/share-links?asset_id=${encodeURIComponent(items[0].id)}`)
+        if (links.some(link => link.share_type === 'asset' && link.contains_asset === 'direct')) {
+          throw new Error('Este video ya tiene un enlace directo. Adminístralo desde los detalles del video.')
+        }
+      }
 
       // Every create endpoint takes the link's settings, so they go in the
       // create request itself. A follow-up PATCH could fail after the link

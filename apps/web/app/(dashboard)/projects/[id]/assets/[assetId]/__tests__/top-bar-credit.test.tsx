@@ -22,7 +22,8 @@
  * which is an iPad in portrait. From `lg` up the credit is what gives way.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 const asset = {
   id: 'a2',
