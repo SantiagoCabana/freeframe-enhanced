@@ -14,6 +14,7 @@ from apps.api.models.asset import Asset, AssetType, AssetVersion, FileType, Medi
 from apps.api.models.desktop_thumbnail_history import DesktopThumbnailHistory
 from apps.api.models.project import Project, ProjectMember, ProjectRole, ProjectType
 from apps.api.models.user import User
+from apps.api.models.activity import ActivityLog
 from apps.api.routers import hls_ingest_thumbnail as thumbs
 
 
@@ -71,6 +72,8 @@ def test_safe_thumbnail_upload_preserves_history(scenario, monkeypatch):
     assert media.s3_key_thumbnail == response.json()["thumbnail_key"]
     history = client.get(path + "/history").json()["thumbnails"]
     assert len(history) == 2 and sum(item["is_active"] for item in history) == 1
+    activity = db.query(ActivityLog).filter_by(asset_id=asset.id, action='thumbnail_changed').all()
+    assert len(activity) == 1 and activity[0].user_id == asset.created_by
 
 
 def test_safe_thumbnail_upload_rejects_invalid_and_unauthorized(scenario, monkeypatch):

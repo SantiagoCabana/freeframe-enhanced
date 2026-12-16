@@ -5,12 +5,28 @@ from ..middleware.auth import get_current_user
 from ..models.user import User, GuestUser
 from ..models.asset import Asset
 from ..models.project import Project
-from ..models.activity import Notification
+from ..models.activity import Notification, ActivityLog
 from ..models.comment import Comment
 from ..schemas.asset import NotificationResponse
+from ..services.permissions import can_access_asset
 import uuid
 
 router = APIRouter(tags=["notifications"])
+
+
+@router.get('/me/activity')
+def list_my_activity(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    entries = (db.query(ActivityLog).filter(
+        ActivityLog.user_id == current_user.id,
+        ActivityLog.action.in_(['thumbnail_changed', 'asset_updated', 'asset_deleted']),
+    ).order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc()).limit(50).all())
+    result = []
+    for entry in entries:
+        asset = db.query(Asset).filter(Asset.id == entry.asset_id, Asset.deleted_at.is_(None)).first() if entry.asset_id else None
+        visible = asset and can_access_asset(db, asset, current_user)
+        result.append({'id': entry.id, 'action': entry.action, 'created_at': entry.created_at,
+                       'asset_name': asset.name if visible else None})
+    return result
 
 
 @router.get("/me/notifications", response_model=list[NotificationResponse], operation_id="get_my_notifications")

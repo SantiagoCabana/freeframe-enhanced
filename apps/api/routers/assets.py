@@ -16,6 +16,7 @@ from ..models.comment import Comment, COMMENT_TREE_MAX_DEPTH
 from ..schemas.asset import AssetResponse, AssetVersionResponse, AssetUpdate, StreamUrlResponse, MediaFileResponse, DownloadOption
 from ..schemas.notification import AssignmentUpdate
 from ..services.permissions import require_project_role, require_project_visible, require_asset_access, can_access_asset
+from ..services.activity_service import log_activity
 from ..services.s3_service import generate_presigned_get_url, build_download_filename
 from ..services.downloads import (
     describe_choices, download_choices, download_filename, may_download_original,
@@ -295,8 +296,12 @@ def update_asset(
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
     require_project_role(db, asset.project_id, current_user, ProjectRole.editor)
-    for field, value in body.model_dump(exclude_unset=True).items():
+    updates = body.model_dump(exclude_unset=True)
+    changed = [field for field, value in updates.items() if getattr(asset, field) != value]
+    for field, value in updates.items():
         setattr(asset, field, value)
+    if changed:
+        log_activity(db, 'asset_updated', user_id=current_user.id, project_id=asset.project_id, asset_id=asset.id, payload={'fields': changed})
     db.commit()
     db.refresh(asset)
     return _build_asset_response(asset, db)
@@ -313,6 +318,7 @@ def delete_asset(
         raise HTTPException(status_code=404, detail="Asset not found")
     require_project_role(db, asset.project_id, current_user, ProjectRole.editor)
     asset.deleted_at = datetime.now(timezone.utc)
+    log_activity(db, 'asset_deleted', user_id=current_user.id, project_id=asset.project_id, asset_id=asset.id)
     db.commit()
 
 
