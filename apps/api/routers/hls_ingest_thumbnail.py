@@ -18,6 +18,7 @@ from ..models.user import User
 from ..services import s3_service
 from ..services.hls_ingest_paths import build_prefix
 from ..services.permissions import require_project_role
+from ..services.activity_service import log_activity
 
 router = APIRouter(prefix="/hls-ingest", tags=["hls-ingest"])
 MAX_BYTES = 10 * 1024 * 1024
@@ -114,10 +115,11 @@ def complete(asset_id: uuid.UUID, body: CompleteBody, db: Session = Depends(get_
         raise HTTPException(409, "thumbnail.jpg not found in storage")
     if size > MAX_BYTES:
         raise HTTPException(413, "Thumbnail exceeds the 10 MB limit")
-    return _save_thumbnail(db, asset, version, media, body, key, size)
+    return _save_thumbnail(db, asset, version, media, body, key, size, user)
 
 
-def _save_thumbnail(db, asset, version, media, body, key, size):
+def _save_thumbnail(db, asset, version, media, body, key, size, user):
+    changed = media.s3_key_thumbnail != key
     existing = db.query(Thumbnail).filter(Thumbnail.id == body.thumbnail_id).first()
     if existing and (existing.asset_id != asset.id or existing.object_key != key):
         raise HTTPException(409, "Thumbnail ID already in use")
@@ -138,6 +140,8 @@ def _save_thumbnail(db, asset, version, media, body, key, size):
                          media_file_id=media.id, object_key=key, size_bytes=size,
                          source="frame" if body.source == "frame" else "upload", is_active=True))
     media.s3_key_thumbnail = key
+    if changed:
+        log_activity(db, 'thumbnail_changed', user_id=user.id, project_id=asset.project_id, asset_id=asset.id)
     db.commit()
     return {"asset_id": asset.id, "version_id": version.id, "thumbnail_id": body.thumbnail_id,
             "thumbnail_key": key, "size_bytes": size}
@@ -169,7 +173,7 @@ async def upload_thumbnail(asset_id: uuid.UUID, file: UploadFile = File(...),
     s3_service.put_object(key, encoded, content_type="image/jpeg", cache_control=CACHE_CONTROL, media=True)
     try:
         return _save_thumbnail(db, asset, version, media,
-                               CompleteBody(version_id=version.id, thumbnail_id=thumbnail_id), key, len(encoded))
+                               CompleteBody(version_id=version.id, thumbnail_id=thumbnail_id), key, len(encoded), user)
     except Exception:
         db.rollback()
         # A commit failure can be ambiguous; keep the object rather than risk deleting an active cover.
@@ -196,9 +200,12 @@ def activate(asset_id: uuid.UUID, body: ActivateBody, db: Session = Depends(get_
     item = db.query(Thumbnail).filter(Thumbnail.id == body.thumbnail_id, Thumbnail.asset_id == asset.id).first()
     if not item or not _valid_history(asset, item, _history_versions(db, asset)):
         raise HTTPException(404, "Thumbnail not found")
+    changed = media.s3_key_thumbnail != item.object_key
     db.query(Thumbnail).filter(Thumbnail.asset_id == asset.id).update({Thumbnail.is_active: False})
     item.is_active = True
     media.s3_key_thumbnail = item.object_key
+    if changed:
+        log_activity(db, 'thumbnail_changed', user_id=user.id, project_id=asset.project_id, asset_id=asset.id)
     db.commit()
     return {"asset_id": asset.id, "version_id": item.version_id, "thumbnail_id": item.id,
             "thumbnail_key": item.object_key, "size_bytes": item.size_bytes}
