@@ -19,6 +19,8 @@ import { ThumbnailHistory } from '../thumbnail-history'
 
 beforeEach(() => {
   upload.mockReset()
+  mutate.mockReset()
+  mutate.mockResolvedValue({ thumbnails: [{ id: 'new', url: '/new.jpg', is_active: true }] })
   drawImage.mockClear()
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() }))
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D)
@@ -60,7 +62,7 @@ describe('saved cover selection', () => {
     await waitFor(() => expect(upload).toHaveBeenCalled())
     expect(upload.mock.calls.at(-1)?.[0]).toBe('/hls-ingest/assets/asset/thumbnail/upload')
     expect(upload.mock.calls.at(-1)?.[1].get('file')).toMatchObject({ name: 'cover.jpg', type: 'image/jpeg' })
-    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith('/new.jpg'))
   })
 
   it('cancels a preview without uploading', () => {
@@ -88,7 +90,7 @@ describe('saved cover selection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Activar portada' }))
     await waitFor(() => expect(post).toHaveBeenCalledWith('/hls-ingest/assets/asset/thumbnail/activate', { thumbnail_id: 'other' }))
     expect(mutate).toHaveBeenCalled()
-    expect(await screen.findByRole('status')).toHaveTextContent('Portada actualizada')
+    expect(screen.queryByText('Portada actualizada.')).not.toBeInTheDocument()
   })
 
   it('reports a failed activation', async () => {

@@ -32,6 +32,7 @@
     "projectSettings": "Project settings",
     "share": "Share",
     "newFolder": "New folder",
+    "folderColor": "Change color", "folderColorTitle": "Color of {name}", "folderColorPreviewNote": "Temporary preview: it resets on reload and does not change the folder for other users.", "folderColorLabel": "Folder color", "folderColorAuto": "Automatic preview", "folderColorCancel": "Cancel", "folderColorSave": "Apply",
     "projectNavigation": "Project navigation",
     "library": "Library",
     "shareLinks": "Share links",
@@ -46,6 +47,8 @@
   "navigation": {
     "library": "My library",
     "notifications": "Notifications",
+    "activity": "Activity", "closeActivity": "Close activity", "loadingActivity": "Loading activity…", "noActivity": "No activity yet.", "viewAllActivity": "View all",
+    "thumbnail_changed": "You changed a cover", "asset_updated": "You updated a file", "asset_deleted": "You moved a file to trash", "activityError": "Could not load your activity.", "activityUnavailable": "Activity history is not yet available on this API.",
     "uploads": "Uploads",
     "profile": "Profile",
     "settings": "Settings",

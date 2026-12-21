@@ -118,14 +118,14 @@ export function KeyboardShortcuts({
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm data-[state=open]:animate-fade-in" />
         <Dialog.Content
           className={cn(
-            'fixed left-1/2 top-1/2 z-50 w-full max-w-2xl -translate-x-1/2 -translate-y-1/2',
+            'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2',
             'rounded-2xl border border-border bg-bg-elevated shadow-2xl',
             // tailwindcss-animate's enter keyframes keep the centering translate;
             // the custom `animate-slide-down` set `transform` outright, so the
             // panel opened off to the bottom right and then jumped to the middle.
             'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
             'data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]',
-            'max-h-[80vh] flex flex-col',
+            'max-h-[calc(100dvh-2rem)] flex flex-col',
           )}
         >
           {/* Header */}

@@ -32,6 +32,7 @@
     "projectSettings": "Ajustes del proyecto",
     "share": "Compartir",
     "newFolder": "Carpeta nueva",
+    "folderColor": "Cambiar color", "folderColorTitle": "Color de {name}", "folderColorPreviewNote": "Vista previa temporal: se restablece al recargar y no cambia la carpeta para otros usuarios.", "folderColorLabel": "Color de la carpeta", "folderColorAuto": "Vista previa automática", "folderColorCancel": "Cancelar", "folderColorSave": "Aplicar",
     "projectNavigation": "Navegación del proyecto",
     "library": "Biblioteca",
     "shareLinks": "Enlaces compartidos",
@@ -46,6 +47,8 @@
   "navigation": {
     "library": "Mi biblioteca",
     "notifications": "Notificaciones",
+    "activity": "Actividad", "closeActivity": "Cerrar actividad", "loadingActivity": "Cargando actividad…", "noActivity": "Todavía no hay actividad.", "viewAllActivity": "Ver todo",
+    "thumbnail_changed": "Cambiaste una portada", "asset_updated": "Actualizaste un archivo", "asset_deleted": "Enviaste un archivo a la papelera", "activityError": "No se pudo cargar tu actividad.", "activityUnavailable": "El historial de actividad aún no está disponible en esta API.",
     "uploads": "Subidas",
     "profile": "Perfil",
     "settings": "Ajustes",

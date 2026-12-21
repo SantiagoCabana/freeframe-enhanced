@@ -60,6 +60,17 @@ afterEach(() => {
 const props = { assetId: 'a1', versionId: 'v1', comments: [], initialStreamUrl: 'x.m3u8' } as unknown as React.ComponentProps<typeof VideoPlayer>
 
 describe('the transport row below sm', () => {
+  it('shows the cover until playback starts, not when paused, and resets for another asset', () => {
+    const { container, rerender } = render(<VideoPlayer {...props} thumbnailUrl="/cover.jpg" />)
+    const video = container.querySelector('video')!
+    expect(container.querySelector('img[src="/cover.jpg"]')).toBeInTheDocument()
+    fireEvent.playing(video)
+    expect(container.querySelector('img[src="/cover.jpg"]')).not.toBeInTheDocument()
+    fireEvent.pause(video)
+    expect(container.querySelector('img[src="/cover.jpg"]')).not.toBeInTheDocument()
+    rerender(<VideoPlayer {...props} assetId="a2" thumbnailUrl="/other.jpg" />)
+    expect(container.querySelector('img[src="/other.jpg"]')).toBeInTheDocument()
+  })
   it('moves loop, speed and mute behind an overflow menu on a phone', () => {
     stubWidth(390)
     render(<VideoPlayer {...props} />)

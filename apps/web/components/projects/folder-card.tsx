@@ -13,6 +13,7 @@ import { carriesFiles } from '@/lib/drag'
 import { collectDataTransfer, type Collected } from '@/lib/upload-folder-walk'
 import type { AspectRatio } from '@/stores/view-store'
 import { aspectMap } from './asset-card'
+import { useFolderColorPreview } from '@/stores/folder-color-preview-store'
 
 const assetTypeIcons = {
   video: Film,
@@ -109,6 +110,7 @@ interface FolderCardProps {
    *  frame is lit" is a property of the state and not of the cards agreeing. */
   fileDragActive?: boolean
   className?: string
+  colorPreview?: boolean
 }
 
 export function FolderCard({
@@ -126,14 +128,17 @@ export function FolderCard({
   onFileDragOverFolder,
   fileDragActive,
   className,
+  colorPreview = true,
 }: FolderCardProps) {
   const t = useTranslations('library')
   const [isDragOver, setIsDragOver] = useState(false)
+  const color = useFolderColorPreview((state) => state.colors[folder.id])
   const { items: menuItems, dialogs: menuDialogs } = useFolderMenu(folder, {
     onShare,
     onNewSubfolder,
     onRename,
     onDelete,
+    colorPreview,
   })
 
   // Draggable
@@ -261,7 +266,7 @@ export function FolderCard({
         onClick={onSelect}
       >
         {/* Folder thumbnail preview */}
-        <FolderThumbnails projectId={folder.project_id} folderId={folder.id} itemCount={folder.item_count} aspectRatio={aspectRatio} />
+        {color ? <div data-testid="folder-color-preview" className={cn(aspectMap[aspectRatio], 'flex items-center justify-center rounded-lg')} style={{ backgroundColor: color }}><Folder aria-hidden="true" className="h-12 w-12 text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" /></div> : <FolderThumbnails projectId={folder.project_id} folderId={folder.id} itemCount={folder.item_count} aspectRatio={aspectRatio} />}
 
         {/* Info */}
         <div className="relative px-2 py-2 pr-10">

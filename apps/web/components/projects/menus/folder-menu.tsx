@@ -1,10 +1,12 @@
 'use client'
 
 import * as React from 'react'
-import { FolderPlus, Pencil, Share2, Trash2 } from 'lucide-react'
+import { FolderPlus, Palette, Pencil, Share2, Trash2 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import { MenuAction, MenuSeparator } from '@/components/shared/item-menu'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { NameDialog } from '../name-dialog'
+import { FolderColorDialog } from '../folder-color-dialog'
 import type { Folder } from '@/types'
 
 export interface FolderMenuHandlers {
@@ -12,10 +14,11 @@ export interface FolderMenuHandlers {
   onNewSubfolder?: () => void
   onRename?: () => void
   onDelete?: () => void
+  onColor?: () => void
 }
 
 function hasAny(handlers: { [K in keyof FolderMenuHandlers]?: unknown }) {
-  return !!(handlers.onShare || handlers.onNewSubfolder || handlers.onRename || handlers.onDelete)
+  return !!(handlers.onShare || handlers.onNewSubfolder || handlers.onRename || handlers.onDelete || handlers.onColor)
 }
 
 /**
@@ -24,7 +27,7 @@ function hasAny(handlers: { [K in keyof FolderMenuHandlers]?: unknown }) {
  * when its action is, so share mode can leave them all out. Null when none is.
  */
 export function FolderMenuItems(handlers: FolderMenuHandlers) {
-  const { onShare, onNewSubfolder, onRename, onDelete } = handlers
+  const { onShare, onNewSubfolder, onRename, onDelete, onColor } = handlers
   if (!hasAny(handlers)) return null
   return (
     <>
@@ -39,6 +42,7 @@ export function FolderMenuItems(handlers: FolderMenuHandlers) {
         </MenuAction>
       )}
       {(onShare || onNewSubfolder) && (onRename || onDelete) && <MenuSeparator />}
+      {onColor && <ColorAction onSelect={onColor} />}
       {onRename && (
         <MenuAction icon={Pencil} onSelect={onRename}>
           Rename
@@ -53,6 +57,11 @@ export function FolderMenuItems(handlers: FolderMenuHandlers) {
   )
 }
 
+function ColorAction({ onSelect }: { onSelect: () => void }) {
+  const t = useTranslations('library')
+  return <MenuAction icon={Palette} onSelect={onSelect}>{t('folderColor')}</MenuAction>
+}
+
 /**
  * The folder menu for the grid and the list, where Rename and Delete ask in a
  * dialog. Returns the items (null when there are none) and the dialogs, which
@@ -65,11 +74,13 @@ export function useFolderMenu(
     onNewSubfolder?: (parentId: string) => void
     onRename?: (folderId: string, name: string) => Promise<void> | void
     onDelete?: (folderId: string) => Promise<void> | void
+    colorPreview?: boolean
   },
 ) {
   const [renameOpen, setRenameOpen] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
-  const { onShare, onNewSubfolder, onRename, onDelete } = actions
+  const [colorOpen, setColorOpen] = React.useState(false)
+  const { onShare, onNewSubfolder, onRename, onDelete, colorPreview } = actions
 
   const items = (
     <FolderMenuItems
@@ -77,12 +88,14 @@ export function useFolderMenu(
       onNewSubfolder={onNewSubfolder ? () => onNewSubfolder(folder.id) : undefined}
       onRename={onRename ? () => setRenameOpen(true) : undefined}
       onDelete={onDelete ? () => setDeleteOpen(true) : undefined}
+      onColor={colorPreview ? () => setColorOpen(true) : undefined}
     />
   )
-  const itemsOrNull = hasAny({ onShare, onNewSubfolder, onRename, onDelete }) ? items : null
+  const itemsOrNull = hasAny({ onShare, onNewSubfolder, onRename, onDelete, onColor: colorPreview }) ? items : null
 
   const dialogs = (
     <>
+      {colorPreview && <FolderColorDialog id={folder.id} name={folder.name} open={colorOpen} onOpenChange={setColorOpen} />}
       {onRename && (
         <NameDialog
           open={renameOpen}

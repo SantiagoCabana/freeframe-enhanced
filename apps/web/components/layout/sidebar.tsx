@@ -8,7 +8,6 @@ import { useTranslations } from 'next-intl'
 import { LanguageDialog } from './language-dialog'
 import {
   Layers,
-  Bell,
   Upload,
   Settings,
   LogOut,
@@ -25,7 +24,6 @@ import { useResolvedTheme } from '@/hooks/use-resolved-theme'
 import { resolveBrandingLogo } from '@/lib/branding-logo'
 import { Avatar } from '@/components/shared/avatar'
 import { ThemedDefaultLogo } from '@/components/shared/themed-default-logo'
-import { NotificationDrawer } from './notification-drawer'
 import useSWR from 'swr'
 import { api } from '@/lib/api'
 import { StorageUsage, StorageRing } from '@/components/shared/storage-usage'
@@ -58,7 +56,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   // A count, not the rows, so progress writes don't re-render the sidebar.
   // The signed-in account's uploads only, though another's may still be running.
   const activeUploads = useUploadStore((s) => visibleFiles(s).filter(isOnItsWay).length)
-  const { unreadCount, fetchNotifications } = useNotificationStore()
+  const { fetchNotifications } = useNotificationStore()
   const { orgName, orgLogoDark, orgLogoLight } = useBranding()
   // Resolved, not the raw preference: 'system' is neither 'light' nor 'dark',
   // so comparing it directly handed a system-light viewer the dark-background
@@ -69,7 +67,6 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
     darkUrl: orgLogoDark,
     lightUrl: orgLogoLight,
   })
-  const [notifOpen, setNotifOpen] = React.useState(false)
   // The Log out confirmation, and how many uploads it says will stop. Counted
   // when the item is picked and left alone after, so the sentence does not
   // change under the pointer, or while the dialog fades out.
@@ -146,7 +143,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
               <Link
                 key={item.href}
                 href={item.href}
-                onClick={() => { setNotifOpen(false); closeUploadsPanel() }}
+                onClick={closeUploadsPanel}
                 className={cn(
                   'group relative flex items-center rounded-lg transition-colors duration-100',
                   collapsed ? 'justify-center h-9 w-9 mx-auto' : 'gap-2.5 px-2.5 h-9',
@@ -171,41 +168,9 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
             )
           })}
 
-          {/* Notifications button. The rail stays live beside the uploads
-              panel, and the drawer opens in the panel's place, so it closes the
-              panel rather than opening on top of it. */}
-          <button
-            onClick={() => { closeUploadsPanel(); setNotifOpen((v) => !v) }}
-            className={cn(
-              'group relative flex w-full items-center rounded-md transition-colors duration-100',
-              collapsed ? 'justify-center h-9 w-9 mx-auto' : 'gap-2.5 px-2.5 h-9',
-              notifOpen
-                ? 'bg-bg-hover text-text-primary'
-                : 'text-text-secondary hover:bg-bg-hover/60 hover:text-text-primary',
-            )}
-            title={collapsed ? t('notifications') : undefined}
-          >
-            <div className="relative shrink-0">
-              <Bell
-                className="h-[18px] w-[18px]"
-                strokeWidth={notifOpen ? 2 : 1.5}
-              />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-status-error px-0.5 text-[9px] font-bold text-white">
-                  {unreadCount}
-                </span>
-              )}
-            </div>
-            {!collapsed && (
-              <span className={cn('text-[13px]', notifOpen && 'font-medium')}>
-                {t('notifications')}
-              </span>
-            )}
-          </button>
-
           {/* Uploads button */}
           <button
-            onClick={() => { setNotifOpen(false); togglePanel() }}
+            onClick={togglePanel}
             className={cn(
               'group relative flex w-full items-center rounded-md transition-colors duration-100',
               collapsed ? 'justify-center h-9 w-9 mx-auto' : 'gap-2.5 px-2.5 h-9',
@@ -337,12 +302,6 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         </div>
       </aside>
 
-      {/* Notification Drawer */}
-      <NotificationDrawer
-        open={notifOpen}
-        onClose={() => setNotifOpen(false)}
-        railCollapsed={collapsed}
-      />
       <LanguageDialog open={languageOpen} onOpenChange={setLanguageOpen} />
 
       <ConfirmDialog

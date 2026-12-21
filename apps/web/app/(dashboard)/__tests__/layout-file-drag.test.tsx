@@ -56,7 +56,6 @@ describe('a file dropped on the dashboard shell', () => {
   // fireEvent returns false when the default was prevented, which is the only
   // thing standing between the drop and the browser loading the file.
   it.each([
-    ['the attribution badge', 'badge'],
     ['the header', 'header'],
     ['the sidebar rail', 'rail'],
   ])('is refused on %s', (_name, testId) => {
@@ -71,7 +70,7 @@ describe('a file dropped on the dashboard shell', () => {
     renderShell()
     const dataTransfer = fileDrag()
 
-    fireEvent.dragOver(screen.getByTestId('badge'), { dataTransfer })
+    fireEvent.dragOver(screen.getByTestId('header'), { dataTransfer })
 
     expect(dataTransfer.dropEffect).toBe('none')
   })

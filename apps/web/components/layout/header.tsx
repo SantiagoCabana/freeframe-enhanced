@@ -6,6 +6,7 @@ import { Search, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { useBreadcrumbStore } from '@/stores/breadcrumb-store'
 import { useTranslations } from 'next-intl'
+import { NotificationButton } from './notification-button'
 
 interface HeaderProps {
   onSearchOpen: () => void
@@ -71,6 +72,7 @@ export function Header({ onSearchOpen }: HeaderProps) {
         <span className="truncate">{t('search')}</span>
         <kbd className="ml-auto hidden shrink-0 rounded border border-border px-1 text-[10px] sm:inline-flex">⌘ K</kbd>
       </button>
+      <NotificationButton />
     </header>
     </div>
   )

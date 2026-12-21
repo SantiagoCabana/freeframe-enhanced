@@ -38,6 +38,7 @@ interface VideoPlayerProps {
   className?: string;
   /** Pre-fetched stream URL (for share mode — skips authenticated API call) */
   initialStreamUrl?: string | null;
+  thumbnailUrl?: string | null;
 }
 
 // ─── Video frame constraint ──────────────────────────────────────────────────
@@ -131,10 +132,12 @@ export function VideoPlayer({
   overlay,
   className,
   initialStreamUrl,
+  thumbnailUrl,
 }: VideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [loop, setLoop] = useState(false);
+  const [playedSource, setPlayedSource] = useState<string | null>(null);
 
   const {
     isDrawingMode,
@@ -221,6 +224,8 @@ export function VideoPlayer({
   // Load the stream URL — reset immediately on asset OR version change so the old
   // video doesn't keep playing while the new URL is being fetched.
   const versionId = currentVersion?.id;
+  const sourceKey = `${assetId}:${versionId ?? ""}`;
+  useEffect(() => { setPlayedSource(null); }, [sourceKey]);
   useEffect(() => {
     // Guard against a superseded fetch: rapid version switching starts overlapping
     // requests, and without this a slower earlier response could land last and leave
@@ -495,7 +500,13 @@ export function VideoPlayer({
           )}
           playsInline
           preload="metadata"
+          onPlaying={() => setPlayedSource(sourceKey)}
         />
+
+        {thumbnailUrl && playedSource !== sourceKey && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img key={thumbnailUrl} src={thumbnailUrl} alt="" aria-hidden="true" onError={(event) => { event.currentTarget.style.visibility = "hidden"; }} className="pointer-events-none absolute inset-0 h-full w-full object-contain" />
+        )}
 
         {/* Loading spinner */}
         {isLoading && (

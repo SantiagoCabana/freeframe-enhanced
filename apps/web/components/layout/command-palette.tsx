@@ -178,10 +178,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:duration-200" />
-        <Dialog.Content className="fixed left-1/2 top-[20%] z-50 w-full max-w-lg -translate-x-1/2 -translate-y-0 data-[state=open]:slide-in-from-left-1/2 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:duration-200">
+        <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 h-[min(32rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:duration-200">
           <Dialog.Title className="sr-only">{t('title')}</Dialog.Title>
           <Command
-            className="overflow-hidden rounded-xl border border-border bg-bg-elevated shadow-2xl"
+            className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-bg-elevated shadow-2xl"
             loop
             shouldFilter={true}
           >
@@ -195,7 +195,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 className="h-12 w-full bg-transparent text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none"
               />
             </div>
-            <Command.List className="max-h-80 overflow-y-auto p-1.5">
+            <Command.List className="min-h-0 flex-1 overflow-y-auto p-1.5">
               <Command.Empty className="py-8 text-center text-sm text-text-tertiary">
                 {t('empty')}
               </Command.Empty>

@@ -1,21 +1,3 @@
-/**
- * The floating attribution badge must not render on the asset viewer.
- *
- * It is `fixed` in the bottom-right corner of the whole dashboard at 173x30,
- * and the asset viewer puts the comment composer's 28x28 send button in that
- * same corner. The badge is an `<a href>` and won it outright:
- * `elementsFromPoint` at the button's own centre returned the badge's span and
- * anchor above the button, so every click on Send opened the repository in a
- * new tab and the comment was never posted. Enter still posted it, which is
- * why this shipped in #264 and went unnoticed until #356.
- *
- * The viewer renders its own credit in its top bar, so gating here removes a
- * duplicate rather than dropping the attribution -- and both copies read the
- * same branding flag, so an admin who turns the credit off still loses it
- * everywhere. (Below `lg` the viewer hides its copy, because in flow it costs
- * the bar's controls; this one stays gated there rather than filling the gap,
- * since it would land back on the send button.)
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
@@ -64,17 +46,13 @@ describe('the floating attribution badge', () => {
     expect(screen.queryByTestId('floating-badge')).toBeNull()
   })
 
-  it('still renders on an ordinary dashboard route', () => {
-    // The gate has to be the asset route specifically. Dropping the badge from
-    // the whole shell would remove the credit from every other page.
+  it('is not rendered on an ordinary dashboard route', () => {
     renderAt('/projects/p1')
 
-    expect(screen.getByTestId('floating-badge')).toBeTruthy()
+    expect(screen.queryByTestId('floating-badge')).toBeNull()
   })
 
-  it('is gated by the same condition that replaces the header', () => {
-    // Both come from `isAssetViewer`. If they ever diverge, the viewer would
-    // show a header it already draws itself, or lose its credit entirely.
+  it('still hides the ordinary header on the asset viewer', () => {
     renderAt('/projects/6f1e/assets/a42')
     expect(screen.queryByTestId('header')).toBeNull()
     expect(screen.queryByTestId('floating-badge')).toBeNull()
@@ -84,6 +62,6 @@ describe('the floating attribution badge', () => {
     // The regex needs a real `/assets/<id>` segment pair, not the word.
     renderAt('/projects/my-assets-archive')
 
-    expect(screen.getByTestId('floating-badge')).toBeTruthy()
+    expect(screen.queryByTestId('floating-badge')).toBeNull()
   })
 })
