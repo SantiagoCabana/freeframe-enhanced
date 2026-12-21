@@ -7,7 +7,7 @@ import { ThumbnailHistory } from './thumbnail-history'
 import type { AssetResponse, AssetVersion } from '@/types'
 import { useTranslations } from 'next-intl'
 
-export function VideoDetails({ asset, version, canEdit }: { asset: AssetResponse; version: AssetVersion | null; canEdit: boolean }) {
+export function VideoDetails({ asset, version, canEdit, onThumbnailChanged }: { asset: AssetResponse; version: AssetVersion | null; canEdit: boolean; onThumbnailChanged?: (url: string) => void }) {
   const t = useTranslations('video')
   const [description, setDescription] = React.useState(asset.description ?? '')
   const [saved, setSaved] = React.useState(asset.description ?? '')
@@ -42,7 +42,7 @@ export function VideoDetails({ asset, version, canEdit }: { asset: AssetResponse
         {canEdit && <Button type="submit" size="sm" disabled={busy || description === saved}>{t('save')}</Button>}
         {message && <p role="status" className="text-xs text-text-secondary">{t(message)}</p>}
       </form>
-      {asset.asset_type === 'video' && canEdit && <ThumbnailHistory assetId={asset.id} currentUrl={asset.thumbnail_url} onChanged={() => window.location.reload()} />}
+      {asset.asset_type === 'video' && canEdit && <ThumbnailHistory assetId={asset.id} currentUrl={asset.thumbnail_url} onChanged={onThumbnailChanged} />}
       {file && <div className="space-y-2 border-t border-border pt-4 text-sm text-text-secondary">
         <h3 className="font-semibold text-text-primary">{t('info')}</h3>
         {file.width && file.height && <p>{t('resolution')}: {file.width} × {file.height}</p>}

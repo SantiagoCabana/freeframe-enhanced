@@ -20,10 +20,10 @@ import {
 
 // ─── Rows ───────────────────────────────────────────────────────────────────
 // The controls live in components/ui/setting-controls, shared with a share
-// link's Appearance block. This popover's frame is always dark, hence `overlay`.
+// link's Appearance block. Both use the current theme.
 
 export function ToggleRow(props: Omit<React.ComponentProps<typeof BaseToggleRow>, 'tone'>) {
-  return <BaseToggleRow {...props} tone="overlay" />
+  return <BaseToggleRow {...props} tone="surface" />
 }
 
 export function LayoutRow({ value, onChange }: { value: ViewLayout; onChange: (v: ViewLayout) => void }) {
@@ -31,7 +31,7 @@ export function LayoutRow({ value, onChange }: { value: ViewLayout; onChange: (v
   return (
     <SegmentRow<ViewLayout>
       label={t('layout')}
-      tone="overlay"
+      tone="surface"
       options={[
         { value: 'grid', icon: <LayoutGrid className="h-3.5 w-3.5" />, ariaLabel: t('grid') },
         { value: 'list', icon: <List className="h-3.5 w-3.5" />, ariaLabel: t('list') },
@@ -47,7 +47,7 @@ export function CardSizeRow({ value, onChange }: { value: CardSize; onChange: (v
   return (
     <SegmentRow<CardSize>
       label={t('cardSize')}
-      tone="overlay"
+      tone="surface"
       options={[
         { value: 'S', label: 'S' },
         { value: 'M', label: 'M' },
@@ -77,7 +77,7 @@ export function AppearancePopoverFrame({ children }: { children: React.ReactNode
           side="bottom"
           align="start"
           sideOffset={6}
-          className="z-50 w-72 rounded-xl border border-white/10 bg-[#1a1a1f] shadow-2xl p-4 space-y-4
+          className="z-50 max-h-[min(32rem,80dvh)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-border bg-bg-elevated shadow-2xl p-4 space-y-4
             data-[state=open]:animate-in data-[state=closed]:animate-out
             data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0
             data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
@@ -108,7 +108,7 @@ export function AppearancePopover() {
       {layout === 'grid' && (
         <SegmentRow<AspectRatio>
           label={t('aspectRatio')}
-          tone="overlay"
+          tone="surface"
           options={[
             { value: 'landscape', icon: <RectangleHorizontal className="h-3.5 w-3.5" />, ariaLabel: t('landscape') },
             { value: 'square', icon: <Square className="h-3.5 w-3.5" />, ariaLabel: t('square') },
@@ -123,7 +123,7 @@ export function AppearancePopover() {
       {layout === 'grid' && (
         <SegmentRow<ThumbnailScale>
           label={t('thumbnailScale')}
-          tone="overlay"
+          tone="surface"
           options={[
             { value: 'fit', label: t('fit') },
             { value: 'fill', label: t('fill') },
@@ -136,7 +136,7 @@ export function AppearancePopover() {
       {/* Titles */}
         <SelectRow<TitleLines>
           label={t('titles')}
-          tone="overlay"
+          tone="surface"
           value={titleLines}
           options={[
             { value: '1', label: t('lines', { count: 1 }) },
@@ -147,7 +147,7 @@ export function AppearancePopover() {
         />
 
       {/* Fields section */}
-      <div className="pt-1 border-t border-white/10">
+      <div className="pt-1 border-t border-border">
         <p className="text-[10px] font-semibold text-text-tertiary uppercase tracking-wider mb-2.5">{t('fields')}</p>
         <div className="space-y-3">
           <ToggleRow label={t('fileSize')} checked={showFileSize} onCheckedChange={setShowFileSize} />

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Sin scripts: esta pagina se muestra justo cuando el renderer falla. -->
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'none'; style-src 'self'; img-src 'self'">
+    <title>FreeFrame-desktop</title>
+    <link rel="stylesheet" href="app/recovery.css">
+</head>
+<body>
+    <main class="recovery">
+        <img class="recovery-mark" src="assets/freeframe-icon.svg" alt="">
+        <h1>La aplicación se reinició varias veces seguidas</h1>
+        <p>
+            Para no entrar en un ciclo de reinicios, FreeFrame dejó de recargarse solo.
+            Cierra la ventana y vuelve a abrir la aplicación.
+        </p>
+        <p class="recovery-safe">
+            <strong>Tu cola está guardada.</strong>
+            Al volver a abrir, pulsa <em>Reanudar</em> en el panel de actividad y
+            continuará donde se quedó. No hace falta volver a agregar los videos.
+        </p>
+        <p class="recovery-hint">
+            Si vuelve a ocurrir, la aplicación desactivará sola la aceleración por
+            hardware de la pantalla en el siguiente arranque. El detalle del fallo
+            queda en <code>errores.txt</code>, dentro de la carpeta
+            <code>FreeFrame-desktop</code> de tus documentos.
+        </p>
+    </main>
+</body>
+</html>

@@ -16,7 +16,7 @@ interface Thumbnail {
 }
 
 /** Upload and choose covers without issuing a direct storage PUT. */
-export function ThumbnailHistory({ assetId, currentUrl, onChanged }: { assetId: string; currentUrl?: string | null; onChanged?: () => void }) {
+export function ThumbnailHistory({ assetId, currentUrl, onChanged }: { assetId: string; currentUrl?: string | null; onChanged?: (url: string) => void }) {
   const t = useTranslations('video')
   const path = `/hls-ingest/assets/${assetId}/thumbnail`
   const { data, error, mutate } = useSWR<{ thumbnails: Thumbnail[] }>(
@@ -61,9 +61,9 @@ export function ThumbnailHistory({ assetId, currentUrl, onChanged }: { assetId: 
     setMessage('')
     try {
       await api.post(`${path}/activate`, { thumbnail_id: id })
-      await mutate()
-      onChanged?.()
-      setMessage('coverSaved')
+      const history = await mutate()
+      const active = history?.thumbnails.find((item) => item.is_active)
+      if (active) onChanged?.(active.url)
     } catch {
       setMessage('coverFailed')
     } finally {
@@ -96,10 +96,10 @@ export function ThumbnailHistory({ assetId, currentUrl, onChanged }: { assetId: 
       const blob = await new Promise<Blob>((resolve, reject) => canvasRef.current!.toBlob((value) => value ? resolve(value) : reject(new Error('Unable to export image')), 'image/jpeg', 0.92))
       form.append('file', blob, 'cover.jpg')
       await api.upload(`${path}/upload`, form)
-      await mutate()
+      const history = await mutate()
       setPending(null)
-      setMessage('coverSaved')
-      onChanged?.()
+      const active = history?.thumbnails.find((item) => item.is_active)
+      if (active) onChanged?.(active.url)
     } catch {
       setMessage('coverFailed')
     } finally {
@@ -140,7 +140,7 @@ export function ThumbnailHistory({ assetId, currentUrl, onChanged }: { assetId: 
       <Dialog.Root open={!!pending} onOpenChange={(open) => { if (!open && !saving) { setPending(null); setImage(null); setMessage('') } }}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm" />
-          <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-bg-secondary p-5 shadow-xl">
+          <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-bg-secondary p-5 shadow-xl">
             <Dialog.Title className="text-lg font-semibold text-text-primary">{t('coverPreview')}</Dialog.Title>
             {preview && <>
               {/* eslint-disable-next-line @next/next/no-img-element */}

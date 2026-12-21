@@ -850,7 +850,7 @@ export function UploadsPanel({
         // unreachable. The rail only expands by hand and does not persist, so
         // below `md` the panel stays where a collapsed rail puts it.
         className={cn(
-          'fixed left-safe top-0 z-50 h-dvh w-[380px]',
+          'fixed left-safe top-0 z-50 h-dvh w-[min(380px,calc(100vw-52px))]',
           '[--ff-left:52px]',
           !railCollapsed && 'md:[--ff-left:220px]',
           'border-r border-border bg-bg-secondary shadow-2xl flex flex-col pb-safe animate-in slide-in-from-left-4 duration-150',

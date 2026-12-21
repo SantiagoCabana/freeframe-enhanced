@@ -44,7 +44,7 @@ function getNotificationText(n: Notification): { title: string; subtitle: string
   }
 }
 
-function NotificationItem({ notification, onClose }: { notification: Notification; onClose: () => void }) {
+export function NotificationItem({ notification, onClose }: { notification: Notification; onClose: () => void }) {
   const { markAsRead } = useNotificationStore()
   const Icon = notificationIcons[notification.type]
   const { title, subtitle } = getNotificationText(notification)
@@ -132,7 +132,7 @@ export function NotificationDrawer({ open, onClose, railCollapsed }: Notificatio
       {/* Drawer */}
       <div
         className={cn(
-          'fixed left-safe [--ff-left:52px] top-0 z-50 h-full w-[380px] border-r border-border bg-bg-primary shadow-2xl flex flex-col pb-safe animate-in slide-in-from-left-2 duration-150',
+          'fixed left-safe [--ff-left:52px] top-0 z-50 h-dvh w-[min(380px,calc(100vw-52px))] border-r border-border bg-bg-primary shadow-2xl flex flex-col pb-safe animate-in slide-in-from-left-2 duration-150',
           !railCollapsed && 'md:[--ff-left:220px]',
         )}
       >

@@ -44,7 +44,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { cn, formatTimecode } from '@/lib/utils'
-import { PoweredByBadge } from '@/components/shared/powered-by-badge'
+import { NotificationButton } from '@/components/layout/notification-button'
 import { usePageTitle } from '@/hooks/use-page-title'
 import type { Project, AssetResponse, ProjectMember, FolderTreeNode } from '@/types'
 
@@ -62,6 +62,7 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
   usePageTitle(asset?.name ?? null)
   const [annotationData, setAnnotationData] = useState<Record<string, unknown> | null>(null)
   const [renamedAsset, setRenamedAsset] = useState<{ id: string; name: string } | null>(null)
+  const [updatedCover, setUpdatedCover] = useState<{ id: string; url: string } | null>(null)
   const [activeTab, setActiveTab] = useState<'comments' | 'fields'>('fields')
   // Open on a desktop-width viewport, closed on a phone. A 360px sidebar on a
   // 390px screen left roughly 30px for the video (#331). The share screen has
@@ -404,6 +405,7 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
         return (
           <VideoPlayer
             assetId={asset.id}
+            thumbnailUrl={updatedCover?.id === asset.id ? updatedCover.url : asset.thumbnail_url}
             comments={[]}
             className="flex-1 min-h-0"
           />
@@ -478,11 +480,11 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
       {/* Navigation and actions remain available independently of the player. */}
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-bg-primary px-4">
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-bg-primary px-2 sm:gap-3 sm:px-4">
         {/* Left: back + breadcrumb. The name is the first thing the bar gives
             up; `min-w-7` keeps the back arrow, which at zero width spilled out
             into the centre group and had the navigator drawn over it. */}
-        <div className="flex items-center gap-1 min-w-7 flex-1">
+        <div className="flex min-w-7 flex-1 items-center gap-1">
           {/* Back to the folder the asset is in, as a share link's back arrow
               does; it used to go to the project root from anywhere. */}
           <Link
@@ -505,37 +507,8 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
           </span>
         </div>
 
-        {/* Center: asset navigation, then the credit.
-
-            One group, not two things each centred on its own. The credit used
-            to be absolutely positioned at the middle of the bar, and the
-            navigator lands there too -- the blocks either side of it are both
-            flex-1 -- so on any asset with a neighbour "Powered by FreeFrame"
-            was drawn straight across "5 of 7", and won the hit test on the
-            chevron. What is centred now is the group: with a neighbour the
-            navigator therefore sits a little left of the bar's centre line,
-            which is the cost of the two not overlapping. With no neighbour the
-            navigator is not rendered and the credit is centred alone, exactly
-            as before.
-
-            The block on the right does not shrink, and anything that leaves
-            the bar past its right edge is clipped by the page root's
-            `overflow-hidden`, where no scroll reaches it -- the sidebar toggle
-            first. So once the asset name is down to nothing, the credit is
-            what gives way: this group can shrink (`min-w-0`, no `shrink-0`),
-            the navigator inside it cannot, and the credit truncates its text.
-            Gating the credit on viewport width alone did not cover it: the bar
-            is also 168px narrower with the rail expanded, and a raised browser
-            text size grows every rem while the `lg` media query stays put. At
-            1024px, rail expanded, Compare and the navigator showing, 57px of
-            name was all that was left, and at a 20px text size the toggle was
-            off-screen.
-
-            The credit is still `hidden` below `lg`, where the room it would
-            take is room the controls need at every width. Out of flow there,
-            the thresholds are the ones this page had before the credit joined
-            the bar at all. */}
-        <div className="flex items-center gap-3 min-w-0">
+        {/* Asset navigation stays in flow so it cannot overlap other controls. */}
+        <div className="flex min-w-0 items-center gap-2">
           {totalAssets > 1 && (
             <div className="flex items-center gap-1 shrink-0">
               <button
@@ -559,11 +532,10 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
               </button>
             </div>
           )}
-          <PoweredByBadge showIcon className="hidden lg:inline-flex min-w-0 [&>span]:truncate" />
         </div>
 
         {/* Right: version, share, sidebar toggle */}
-        <div className="flex items-center gap-2 shrink-0 flex-1 justify-end">
+        <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-2">
           <VersionSwitcher versions={versions} />
           {asset && canCompare(asset.asset_type, versions) && (
             <button
@@ -588,6 +560,7 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
             </button>
           )}
           {(currentRole === 'owner' || currentRole === 'editor') && <AssetTitleEditor assetId={asset.id} name={displayName || asset.name} onSaved={(name) => setRenamedAsset({ id: asset.id, name })} />}
+          <NotificationButton />
           <button
             // When the sheet is the comment surface, this button drives the
             // sheet. Toggling `sidebarOpen` there would do nothing visible,
@@ -651,7 +624,7 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
           <div className="flex h-full min-h-[320px] w-full shrink-0 flex-col">
             {renderMediaViewer()}
           </div>
-          <VideoDetails key={asset.id} asset={asset} version={currentVersion ?? null} canEdit={currentRole === 'owner' || currentRole === 'editor'} />
+          <VideoDetails key={asset.id} asset={asset} version={currentVersion ?? null} canEdit={currentRole === 'owner' || currentRole === 'editor'} onThumbnailChanged={(url) => setUpdatedCover({ id: asset.id, url })} />
         </div>
 
         {/* Right: comments sidebar. Above `md`, and on a landscape phone where

@@ -17,6 +17,7 @@ import { AppearancePopover } from './appearance-popover'
 import { SortPopover } from './sort-popover'
 import { MoveToDialog } from './move-to-dialog'
 import { useViewStore } from '@/stores/view-store'
+import { useFolderColorPreview } from '@/stores/folder-color-preview-store'
 import { sortAssets } from '@/lib/sort-assets'
 import type { Asset, DownloadOption, User, Folder, FolderTreeNode } from '@/types'
 import type { Collected } from '@/lib/upload-folder-walk'
@@ -33,6 +34,11 @@ const assetTypeIcons: Record<string, React.ElementType> = {
   audio: Music,
   image: ImageIcon,
   image_carousel: Images,
+}
+
+function FolderListIcon({ folderId }: { folderId: string }) {
+  const color = useFolderColorPreview((state) => state.colors[folderId])
+  return <div data-testid="folder-list-icon" style={color ? { backgroundColor: color } : undefined} className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-bg-tertiary"><FolderIcon aria-hidden="true" className={cn('h-5 w-5', color ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]' : 'text-text-tertiary/60')} /></div>
 }
 
 interface AssetGridProps {
@@ -432,6 +438,7 @@ export function AssetGrid({
                   <FolderCard
                     aspectRatio={aspectRatio}
                     folder={folder}
+                    colorPreview={!shareMode}
                     onRename={shareMode ? undefined : onFolderRename}
                     onDelete={shareMode ? undefined : onFolderDelete}
                     onShare={shareMode ? undefined : onFolderShare}
@@ -538,6 +545,7 @@ export function AssetGrid({
                   onNewSubfolder: onFolderNewSubfolder,
                   onRename: onFolderRename,
                   onDelete: onFolderDelete,
+                  colorPreview: !shareMode,
                 }}
               >
                 {(folderMenu) => (
@@ -564,9 +572,7 @@ export function AssetGrid({
                 onKeyDown={(e) => { if (!shareMode && e.target === e.currentTarget && e.key === 'Enter') onFolderOpen?.(folder) }}
               >
                 {/* Folder icon with checkbox overlay — aligned with asset thumbnail */}
-                <div className="relative h-10 w-10 shrink-0 rounded-md bg-bg-tertiary flex items-center justify-center overflow-hidden">
-                  <FolderIcon className="h-5 w-5 text-text-tertiary/60" />
-                </div>
+                <FolderListIcon folderId={folder.id} />
 
                 {/* Name */}
                 <div className="flex-1 min-w-0">

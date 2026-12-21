@@ -46,13 +46,10 @@ beforeEach(() => {
 })
 
 describe('the rail with the uploads panel open', () => {
-  it('Notifications opens the drawer in place of the panel', () => {
+  it('does not show the duplicate notifications button', () => {
     render(<Sidebar collapsed onToggle={() => {}} />)
-
-    fireEvent.click(screen.getByTitle('Notifications'))
-
-    expect(screen.getByText('notification drawer')).toBeTruthy()
-    expect(useUploadStore.getState().panelOpen).toBe(false)
+    expect(screen.queryByTitle('Notifications')).toBeNull()
+    expect(useUploadStore.getState().panelOpen).toBe(true)
   })
 
   it('a nav link closes the panel as it navigates', () => {

@@ -260,8 +260,16 @@ export function ShareDialog({
                 {classroomIntegration && <div className="space-y-2 border-t border-border pt-3">
                   <h4 className="text-sm font-semibold text-text-primary">{t('embed')}</h4>
                   <p className="text-xs text-text-secondary">{t('embedNote')}</p>
-                  <textarea aria-label={t('embedCode')} readOnly value={origin ? integrationCode(inlineLink) : ''} rows={6} wrap="off" className="w-full resize-y rounded-md border border-border bg-bg-primary p-2 font-mono text-xs text-text-primary" />
-                  <button type="button" disabled={!origin || !inlineLink.is_enabled || inlineLink.is_expired} onClick={() => handleCopy(inlineLink, 'integration')} className="rounded-md border border-border px-3 py-2 text-sm text-text-primary disabled:opacity-50">
+                  <div role="textbox" aria-label={t('embedCode')} aria-readonly="true" aria-multiline="true" tabIndex={0} className="max-h-96 min-h-64 overflow-y-auto rounded-md border border-border bg-bg-primary py-2 font-mono text-xs leading-5 text-text-primary focus-visible:outline-2 focus-visible:outline-accent">
+                    {(origin ? integrationCode(inlineLink) : '').split('\n').map((line, index) => (
+                      <div key={index} className="flex">
+                        <span aria-hidden="true" className="w-9 shrink-0 select-none pr-2 text-right text-text-tertiary">{index + 1}</span>
+                        <span className="min-w-0 flex-1 whitespace-pre-wrap break-all pr-2">{line || '\u00a0'}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <button type="button" disabled={!origin || !inlineLink.is_enabled || inlineLink.is_expired} onClick={() => handleCopy(inlineLink, 'integration')} className="flex w-full items-center justify-center gap-2 rounded-md border border-border bg-bg-secondary px-3 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50">
+                    <Copy aria-hidden="true" className="h-4 w-4" />
                     {copied?.token === inlineLink.token && copied.kind === 'integration' ? (copied.ok ? t('copied') : t('copyError')) : t('copyHtml')}
                   </button>
                 </div>}
@@ -274,7 +282,7 @@ export function ShareDialog({
         ) : dropdownOpen && (
           <div
             className={cn(
-              !inline && "absolute right-0 top-full mt-1.5 z-50 w-80 rounded-xl border border-border bg-bg-elevated shadow-xl animate-in fade-in-0 zoom-in-95 duration-150",
+              !inline && "absolute right-0 top-full mt-1.5 z-50 max-h-[min(32rem,80dvh)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-border bg-bg-elevated shadow-xl animate-in fade-in-0 zoom-in-95 duration-150",
             )}
           >
             {/* New Share Link button */}

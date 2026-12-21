@@ -1,26 +1,3 @@
-/**
- * The credit and the asset navigator must not be drawn on top of each other.
- *
- * The credit arrived with #203 as `absolute left-1/2 -translate-x-1/2`, and the
- * navigator is centred on the same spot by the two `flex-1` blocks either side
- * of it. So on any asset with a neighbour, "Powered by FreeFrame" was drawn
- * straight across "5 of 7" -- and being an `<a href>` it won the hit test:
- * `elementFromPoint` at the centre of the "next asset" chevron returned the
- * credit's anchor, so the chevron could not be clicked at all.
- *
- * What the fix establishes is structural rather than geometric, which is why
- * this is testable in jsdom where the overlap itself is not: one flex row
- * holding the navigator and then the credit, with nothing absolutely
- * positioned. The assertion is that the credit's own parent contains the
- * counter -- not merely that the two "share a parent", since the counter's
- * parent is the inner navigator div rather than the group.
- *
- * The credit is hidden below `lg`. In flow it is 147px the controls need there,
- * and before the centre group could shrink the surplus left the bar past its
- * right edge, where the page root's `overflow-hidden` clips it and nothing
- * scrolls to it -- taking the sidebar toggle with it from about 744px down,
- * which is an iPad in portrait. From `lg` up the credit is what gives way.
- */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen } from '@testing-library/react'
 import { render } from '@/test/render-with-locale'
@@ -173,57 +150,21 @@ beforeEach(() => {
   viewState.sortDirection = 'asc'
 })
 
-describe('the credit and the asset navigator in the top bar', () => {
+describe('the asset navigator in the top bar', () => {
+  it('offers the activity menu in the video header', () => {
+    renderPage()
+    expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument()
+  })
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('puts the credit in the same row as the navigator, not over it', () => {
+  it('keeps the navigator in flow without the attribution badge', () => {
     renderPage()
-
-    const credit = screen.getByTitle('FreeFrame on GitHub')
     const counter = screen.getByText('2 of 3')
-
-    // The credit's own parent is the centre group, and the counter is inside
-    // it. "Share a parent" would not hold: the counter sits in the navigator's
-    // own div, one level further down.
-    expect(credit.parentElement).not.toBeNull()
-    expect(credit.parentElement!.contains(counter)).toBe(true)
-  })
-
-  it('puts the navigator first and keeps it from shrinking', () => {
-    renderPage()
-
-    const credit = screen.getByTitle('FreeFrame on GitHub')
-    const counter = screen.getByText('2 of 3')
-
-    // Order decides which of the two sits on the bar's centre line. The
-    // navigator is the control; the credit is what stands beside it.
-    expect(
-      counter.compareDocumentPosition(credit) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-    // The navigator's chevrons are 28px targets that have nothing to give.
-    expect(counter.parentElement!.className.split(/\s+/)).toContain('shrink-0')
-  })
-
-  // #384. Neither the centre group nor the block on the right could shrink, so
-  // once the asset name was down to nothing every further pixel left the bar
-  // past its clipped right edge, sidebar toggle first. Measured at 1024px with
-  // the rail expanded, Compare and the navigator showing: 57px of name left at
-  // the default text size, and the toggle off-screen at a 20px one -- the
-  // `lg` gate is a px media query and does not move when rems grow.
-  it('lets the credit, and only the credit, give way when the bar runs out', () => {
-    renderPage()
-
-    const credit = screen.getByTitle('FreeFrame on GitHub')
-    const group = credit.parentElement!
-
-    // The group yields rather than holding its width against the controls.
-    expect(classes(group)).not.toContain('shrink-0')
-    expect(classes(group)).toContain('min-w-0')
-    // And within it, the credit is what yields, truncating its text.
-    expect(classes(credit)).toContain('min-w-0')
-    expect(classes(credit)).toContain('[&>span]:truncate')
+    expect(classes(counter.parentElement!)).toContain('shrink-0')
+    expect(counter.parentElement!.className).not.toContain('absolute')
+    expect(screen.queryByTitle('FreeFrame on GitHub')).not.toBeInTheDocument()
   })
 
   it('keeps the back arrow inside the block it belongs to', () => {
@@ -235,32 +176,7 @@ describe('the credit and the asset navigator in the top bar', () => {
     expect(classes(back.parentElement!)).toContain('min-w-7')
   })
 
-  it('positions neither of them absolutely', () => {
-    renderPage()
 
-    const credit = screen.getByTitle('FreeFrame on GitHub')
-    const group = credit.parentElement!
-
-    expect(credit.className).not.toContain('absolute')
-    expect(group.className).not.toContain('absolute')
-    // Overlapping is what `left-1/2 -translate-x-1/2` did, so the fix is only
-    // real while that is gone from both.
-    expect(credit.className).not.toContain('left-1/2')
-    expect(group.className).not.toContain('left-1/2')
-  })
-
-  it('keeps the credit out of the bar below lg, where it costs the controls', () => {
-    renderPage()
-
-    const credit = screen.getByTitle('FreeFrame on GitHub')
-
-    // Whole class, not a substring: `overflow-hidden` satisfies a substring
-    // match, and `overflow-hidden lg:inline-flex` leaves twMerge the base
-    // `inline-flex` to keep, which restores the overlap at every width with
-    // this test still green.
-    expect(credit.className.split(/\s+/)).toContain('hidden')
-    expect(credit.className.split(/\s+/)).toContain('lg:inline-flex')
-  })
 })
 
 // Rides on this file's page harness. Share pages hide the Public / Internal

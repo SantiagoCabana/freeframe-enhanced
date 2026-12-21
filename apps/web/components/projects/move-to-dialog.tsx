@@ -89,11 +89,13 @@ export function MoveToDialog({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] rounded-xl border border-border bg-bg-secondary shadow-2xl data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95">
+        <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 flex h-[min(24rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-bg-secondary shadow-2xl data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%]">
+          <Dialog.Title className="sr-only">Move to folder</Dialog.Title>
           {/* Header */}
           <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
             {browseFolderId ? (
               <button
+                aria-label="Back to parent folder"
                 onClick={() => setBrowseFolderId(breadcrumbs.length > 1 ? breadcrumbs[breadcrumbs.length - 2].id : null)}
                 className="flex items-center justify-center h-6 w-6 rounded text-text-tertiary hover:text-text-primary hover:bg-bg-hover transition-colors shrink-0"
               >
@@ -105,42 +107,42 @@ export function MoveToDialog({
 
             {/* Breadcrumb */}
             <div className="flex items-center gap-1 flex-1 min-w-0 text-sm font-semibold text-text-primary truncate">
-              <span
+              <button type="button"
                 className="cursor-pointer hover:text-accent transition-colors truncate"
                 onClick={() => setBrowseFolderId(null)}
               >
                 {projectName}
-              </span>
+              </button>
               {breadcrumbs.map((crumb) => (
                 <React.Fragment key={crumb.id}>
                   <ChevronRight className="h-3 w-3 text-text-tertiary shrink-0" />
-                  <span
+                  <button type="button"
                     className="cursor-pointer hover:text-accent transition-colors truncate"
                     onClick={() => setBrowseFolderId(crumb.id)}
                   >
                     {crumb.name}
-                  </span>
+                  </button>
                 </React.Fragment>
               ))}
             </div>
 
-            <Dialog.Close className="flex items-center justify-center h-6 w-6 rounded text-text-tertiary hover:text-text-primary hover:bg-bg-hover transition-colors shrink-0">
+            <Dialog.Close aria-label="Close" className="flex items-center justify-center h-6 w-6 rounded text-text-tertiary hover:text-text-primary hover:bg-bg-hover transition-colors shrink-0">
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>
 
           {/* Folder list */}
-          <div className="max-h-64 overflow-y-auto py-1">
+          <div className="min-h-0 flex-1 overflow-y-auto py-1">
             {children.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-text-tertiary">No subfolders</p>
             ) : (
               children.map((folder) => {
                 const disabled = movingFolderIds.includes(folder.id)
                 return (
-                  <div
+                  <button type="button" disabled={disabled}
                     key={folder.id}
                     className={cn(
-                      'flex items-center gap-2.5 px-3 py-2 transition-colors',
+                      'flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors',
                       disabled
                         ? 'opacity-40 cursor-not-allowed'
                         : 'cursor-pointer hover:bg-bg-hover',
@@ -152,7 +154,7 @@ export function MoveToDialog({
                     {folder.children.length > 0 && (
                       <ChevronRight className="h-3.5 w-3.5 text-text-tertiary shrink-0" />
                     )}
-                  </div>
+                  </button>
                 )
               })
             )}
