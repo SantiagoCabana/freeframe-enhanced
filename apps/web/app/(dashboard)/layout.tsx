@@ -13,6 +13,7 @@ import { UploadSSEBridge } from "@/components/layout/upload-sse-bridge";
 import { useUploadLeaveGuard } from "@/hooks/use-upload-leave-guard";
 import { refuseFileDrag } from "@/lib/drag";
 import { cn } from "@/lib/utils";
+import { MEDIA_MD } from "@/hooks/use-media-query";
 
 export default function DashboardLayout({
   children,
@@ -20,8 +21,15 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
   const [commandOpen, setCommandOpen] = React.useState(false);
+
+  // Open by default, except on a phone, where the expanded rail would cover
+  // most of the page.
+  React.useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    if (!window.matchMedia(MEDIA_MD).matches) setSidebarCollapsed(true);
+  }, []);
   const { fetchUser } = useAuthStore();
   const fetchHistory = useUploadStore((s) => s.fetchHistory);
 

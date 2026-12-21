@@ -197,11 +197,13 @@ class FolderShareAssetsResponse(BaseModel):
 
 
 class ShareAssetVersionItem(BaseModel):
-    """A ready version of a shared asset, exposed to guests on the public share player."""
+    """A public version of a shared asset, exposed to guests on the public share player."""
     id: uuid.UUID
     version_number: int
     processing_status: str
     created_at: datetime
+    # The version the share link plays by default.
+    is_published: bool = False
     model_config = {"from_attributes": True}
 
 

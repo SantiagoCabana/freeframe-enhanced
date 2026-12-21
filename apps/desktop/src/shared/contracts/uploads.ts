@@ -22,6 +22,8 @@ export interface UploadResult {
   assetId: string;
   versionId: string;
   status: string;
+  /** Una versión nueva de un video ya publicado queda privada hasta publicarla. */
+  isPrivate?: boolean | null;
   s3Prefix: string;
   totalFiles: number;
   totalBytes: number;

@@ -10,7 +10,7 @@ export type { VideoId, ProjectId, FolderId, AssetId, VersionId, UnknownRecord, I
 export type { VideoStatus, RenditionDto, VideoDto, LibraryListOptions, LibraryStats, LibraryRefreshResult } from './video.js';
 export type { ConversionRendition, ConvertSuccess, ConvertFailure, ConvertResult, ConversionProgress, ConversionJobPhase, ConversionWaiting, ConversionJobSnapshot, ConversionBatchFileStatus, ConversionBatchFile, ConversionBatchState, ConversionBatchEvent, MediaProbeInfo, ConversionResourceProfile, ConversionProbe } from './convert.js';
 export type { ShareTargetType, ShareVisibility, SharePermission, ShareOptions, ShareSummary } from './shares.js';
-export type { ProjectSummary, FolderSummary, MediaFileSummary, AssetVersionSummary, AssetSummary, AssetSearchResult, FreeFrameSession, FreeFrameStatus, LoginCredentials, LoginResult, AssetStreamResult, GlobalTrashState, ThumbnailUploadTarget, ThumbnailUploadResult, ThumbnailHistoryItem } from './freeframe.js';
+export type { ProjectSummary, FolderSummary, MediaFileSummary, AssetVersionSummary, AssetSummary, RecentVideoSummary, AssetSearchResult, FreeFrameSession, FreeFrameStatus, LoginCredentials, LoginResult, AssetStreamResult, GlobalTrashState, ThumbnailUploadTarget, ThumbnailUploadResult, ThumbnailHistoryItem } from './freeframe.js';
 export type { AssetPurgeResult, ProjectPurgeResult, FolderPurgeResult, OrphanScanResult, OrphanPurgeResult } from './purge.js';
 export type { UploadStatus, UploadPhase, UploadOptions, UploadResult, UploadProgress, UploadError, UploadReportRecord, UploadRow } from './uploads.js';
 export type { PublicationPhase, PublicationJobOptions, PublicationJobInput, PublicationJobSnapshot } from './publication.js';

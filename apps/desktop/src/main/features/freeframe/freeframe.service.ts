@@ -209,7 +209,12 @@ async function uploadVideo({ videoId, projectId, folderId, title, assetId, resum
       let shareWarning: string | undefined;
       try {
         const suppressed = preferencesRepo.get(`freeframe.shareSuppressed:${result.assetId}`, false) === true;
-        if (!suppressed) share = await ensurePublicAssetShare(api, result.assetId, String(title || video.title).trim());
+        // Solo el primer envío de un video crea su enlace; una versión nueva
+        // reutiliza el existente y jamás regenera uno eliminado.
+        if (!suppressed) {
+          share = await ensurePublicAssetShare(api, result.assetId, String(title || video.title).trim(),
+            { create: result.isPrivate == null ? !assetId : !result.isPrivate });
+        }
       } catch (shareError) {
         shareWarning = `El video se publicó, pero no se pudo generar el enlace público: ${serviceError(shareError).message}`;
         activityLog.warning('Enlaces', `No se pudo generar el enlace público de ${video.title}.`, shareWarning);

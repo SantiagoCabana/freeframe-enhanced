@@ -64,16 +64,15 @@ def test_guest_versions_returns_latest_only_when_hidden(
     mock_get_asset.return_value = asset
     mock_validate_in_share.return_value = None
 
-    versions = [_ready_version(3), _ready_version(2), _ready_version(1)]
-    mock_db.order_by.return_value = mock_db
-    mock_db.all.return_value = versions
-
-    resp = client.get(f"/share/tok/assets/{asset.id}/versions")
+    published = _ready_version(3)
+    with patch("apps.api.services.publication.published_version", return_value=published):
+        resp = client.get(f"/share/tok/assets/{asset.id}/versions")
 
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert len(body) == 1
-    assert body[0]["version_number"] == 3  # only the latest ready version is exposed
+    assert body[0]["version_number"] == 3  # only the published version is exposed
+    assert body[0]["is_published"] is True
 
 
 @patch("apps.api.routers.comments._build_comment_response")

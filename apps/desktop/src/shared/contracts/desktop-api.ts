@@ -5,7 +5,7 @@
 import type { ActivityEntry, ActivityEntryInput } from './activity.js';
 import type { IpcResult, VideoId } from './common.js';
 import type { ConversionBatchEvent, ConversionBatchState, ConversionJobSnapshot, ConversionProbe, ConversionProgress, ConversionWaiting, ConvertResult } from './convert.js';
-import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectSummary, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
+import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectSummary, RecentVideoSummary, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
 import type { PublicationJobInput, PublicationJobSnapshot } from './publication.js';
 import type { AssetPurgeResult, FolderPurgeResult, OrphanPurgeResult, OrphanScanResult, ProjectPurgeResult } from './purge.js';
 import type { ShareOptions, ShareSummary, ShareTargetType } from './shares.js';
@@ -98,7 +98,7 @@ export interface FreeFrameApi {
   assets(projectId: string, folderId?: string | null): Promise<IpcResult<AssetSummary[]>>;
   search(query: string): Promise<IpcResult<AssetSearchResult[]>>;
   asset(assetId: string): Promise<IpcResult<AssetSummary>>;
-  assetStream(assetId: string): Promise<IpcResult<AssetStreamResult>>;
+  assetStream(assetId: string, versionId?: string | null): Promise<IpcResult<AssetStreamResult>>;
   downloadQualities(assetId: string): Promise<IpcResult<import('./downloads.js').DownloadQuality[]>>;
   downloadStart(assetId: string, qualityId: string, name: string): Promise<IpcResult<import('./downloads.js').DownloadSnapshot | null>>;
   downloadState(): Promise<IpcResult<import('./downloads.js').DownloadSnapshot[]>>;
@@ -109,6 +109,8 @@ export interface FreeFrameApi {
   thumbnailHistory(assetId: string): Promise<IpcResult<ThumbnailHistoryItem[]>>;
   activateThumbnail(assetId: string, thumbnailId: string): Promise<IpcResult<ThumbnailUploadResult>>;
   versions(assetId: string): Promise<IpcResult<AssetVersionSummary[]>>;
+  publishVersion(assetId: string, versionId: string): Promise<IpcResult<AssetVersionSummary>>;
+  recentVideos(skip: number, limit: number): Promise<IpcResult<RecentVideoSummary[]>>;
   updateAsset(assetId: string, changes: Partial<Pick<AssetSummary, 'name' | 'description'>>): Promise<IpcResult<AssetSummary>>;
   deleteAsset(assetId: string): Promise<IpcResult<{ deleted: true }>>;
   moveAsset(assetId: string, folderId: string | null): Promise<IpcResult<AssetSummary>>;

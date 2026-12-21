@@ -32,8 +32,17 @@ class AssetVersionResponse(BaseModel):
     # When the upload last moved. Lets a client that only has history to go on
     # tell an upload still running on another device from one that stopped.
     last_activity_at: Optional[datetime] = None
+    # When the version became playable; NULL for versions that predate the record.
+    ready_at: Optional[datetime] = None
+    # Not served through share links until published.
+    is_private: bool = False
+    # The version share links of the asset play.
+    is_published: bool = False
     files: list[MediaFileResponse] = []
     model_config = {"from_attributes": True}
+
+class PublishVersionRequest(BaseModel):
+    version_id: uuid.UUID
 
 class AssetResponse(BaseModel):
     id: uuid.UUID
@@ -55,6 +64,11 @@ class AssetResponse(BaseModel):
     # Comments on latest_version, as its comment panel shows them (replies too).
     comment_count: int = 0
     model_config = {"from_attributes": True}
+
+class RecentVideoResponse(AssetResponse):
+    project_name: str
+    # When the newest ready version became available (approximate for old versions).
+    activity_at: datetime
 
 class AssetUpdate(BaseModel):
     name: Optional[str] = None

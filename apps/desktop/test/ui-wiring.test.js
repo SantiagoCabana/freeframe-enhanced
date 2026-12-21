@@ -369,8 +369,17 @@ assert.strictEqual((html.match(/id="remote-sidebar-toggle"/g) || []).length, 1,
   'existe un único control de la barra lateral');
 assert(!html.includes('id="remote-sidebar-close"'), 'no queda un segundo control dentro de la barra');
 assert(remoteView.includes("document.createElement('video')"), 'el detalle renderiza un reproductor real');
-assert(remoteView.includes('window.api.freeframe.assetStream(assetId)'),
-  'el reproductor solicita el proxy HLS autenticado');
+assert(remoteView.includes('window.api.freeframe.assetStream(assetId, selected?.id ?? null)'),
+  'el reproductor solicita el proxy HLS autenticado de la versión elegida');
+assert(remoteView.includes('const previewedVersions = new Map<string, string>()')
+  && /choice\.addEventListener\('click', \(\) => \{[\s\S]*?previewedVersions\.set\(asset\.id, versionId\);[\s\S]*?\}\);/.test(remoteView),
+  'elegir una versión solo cambia la previsualización local');
+assert(/choice\.addEventListener\('click', \(\) => \{(?:(?!\}\);)[\s\S])*\}\);/.test(remoteView)
+  && !/choice\.addEventListener\('click', \(\) => \{(?:(?!\}\);)[\s\S])*publishVersion/.test(remoteView),
+  'el selector de versiones nunca publica');
+assert(remoteView.includes("'Publicar esta versión'")
+  && /confirmDialog\(\{[\s\S]*?\}\);\s*if \(!confirmed\) return;[\s\S]*?window\.api\.freeframe\.publishVersion\(asset\.id, selectedId\)/.test(remoteView),
+  'publicar es una acción separada y confirmada');
 assert(!css.includes('max-height: calc(100vh - 370px)'),
   'el reproductor no puede colapsar por un cálculo negativo de altura');
 assert(/\.detail-content\s*\{[\s\S]*?width:\s*min\(100%,\s*900px\);/.test(css)

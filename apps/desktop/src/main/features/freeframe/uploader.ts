@@ -99,6 +99,7 @@ interface UploadResult {
   assetId: string;
   versionId: string;
   status: string;
+  isPrivate: boolean | null;
   s3Prefix: string;
   totalFiles: number;
   totalBytes: number;
@@ -529,6 +530,7 @@ async function uploadHlsFolder({
       assetId: done.assetId,
       versionId: done.versionId,
       status: done.status,
+      isPrivate: done.isPrivate ?? null,
       s3Prefix: ingest.s3Prefix,
       totalFiles: files.length,
       totalBytes

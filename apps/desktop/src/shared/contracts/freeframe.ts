@@ -37,6 +37,11 @@ export interface AssetVersionSummary {
   version_number?: number;
   processing_status?: string;
   created_at?: string;
+  ready_at?: string | null;
+  /** Lista pero sin publicar: los enlaces compartidos no la muestran. */
+  is_private?: boolean;
+  /** La versión que reproducen los enlaces compartidos del video. */
+  is_published?: boolean;
   files?: MediaFileSummary[];
 }
 
@@ -55,6 +60,12 @@ export interface AssetSummary {
   deleted_at?: string | null;
   latest_version?: AssetVersionSummary | null;
   original_filename?: string | null;
+}
+
+/** Video de «Recientes»: el orden lo marca su última versión lista. */
+export interface RecentVideoSummary extends AssetSummary {
+  project_name: string;
+  activity_at: string;
 }
 
 export interface AssetSearchResult {

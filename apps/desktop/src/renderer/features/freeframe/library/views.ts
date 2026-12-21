@@ -3,13 +3,14 @@
  */
 
 import type { ProjectSummary } from '../../../../shared/contracts/index.js';
-import { clear, emptyState } from '../../../core/dom.js';
+import { clear, el, emptyState } from '../../../core/dom.js';
 import { assetActions, folderActions, projectActions, report } from './actions.js';
 import { cachedRead, folderCacheKey, viewCache } from './cache.js';
 import { detailNode, gridNode } from './dom-refs.js';
 import { internalDrag } from './drag-drop.js';
 import { assetMeta, buildEntry } from './entries.js';
 import { enterAsset, enterFolder, enterProject } from './navigate.js';
+import { createRecentSection } from './recent.js';
 import { renderTree } from './sidebar-tree.js';
 import { currentFolderId, currentListing, loadGeneration, pendingScrollTop, pendingSelectedEntryId, projectId, projectName, projects, setCurrentListing, setPendingScrollTop, setPendingSelectedEntryId, setProjects, trail, view, viewPrefs } from './state.js';
 import { sortEntries } from './toolbar.js';
@@ -56,6 +57,8 @@ export function fallbackToGrid(message: string): void {
   if (!gridNode.childElementCount) replaceGrid(emptyState(message), true);
 }
 
+let recent: ReturnType<typeof createRecentSection> | null = null;
+
 function renderProjectsView(data: ProjectSummary[]): void {
   showGrid();
   setProjects(data || []);
@@ -63,12 +66,22 @@ function renderProjectsView(data: ProjectSummary[]): void {
   renderTree();
   report(`${projects.length} ${projects.length === 1 ? 'proyecto' : 'proyectos'}`);
 
+  // La barra de recientes se reutiliza mientras siga en pantalla: la raiz se
+  // redibuja al llegar la lista fresca de proyectos y no debe perder lo cargado.
+  const reuseRecent = Boolean(recent && recent.section.isConnected);
+  if (!reuseRecent) recent = createRecentSection();
+  const recentBar = recent!;
+  const fragment = document.createDocumentFragment();
+  fragment.appendChild(recentBar.section);
+
   if (!projects.length) {
-    replaceGrid(emptyState('Todavía no tienes proyectos en FreeFrame.'), true);
+    fragment.appendChild(emptyState('Todavía no tienes proyectos en FreeFrame.'));
+    replaceGrid(fragment, true);
+    if (!reuseRecent) recentBar.start();
     return;
   }
 
-  const fragment = document.createDocumentFragment();
+  fragment.appendChild(el('h2', 'recent-projects-heading', 'Proyectos'));
 
   // En la raiz solo hay proyectos: el filtro "solo videos" no aplica y se
   // ignora en vez de dejar la pantalla vacia sin explicacion.
@@ -89,6 +102,7 @@ function renderProjectsView(data: ProjectSummary[]): void {
     }));
   }
   replaceGrid(fragment);
+  if (!reuseRecent) recentBar.start();
 }
 
 export async function loadProjectsView(generation: number, force = false): Promise<void> {

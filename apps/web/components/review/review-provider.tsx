@@ -177,9 +177,9 @@ export function ReviewProvider({
           setCurrentVersion(data.latest_version);
         }
       } else {
-        // Share mode: fetch the versions the guest may see (the server exposes all ready
-        // versions only when the link enables "Show all versions", else just the latest).
-        // The initial stream_url above already corresponds to the latest version.
+        // Share mode: fetch the versions the guest may see (all published versions when
+        // the link enables "Show all versions", else only the published one). The initial
+        // stream_url above already plays the published version, so start on that one.
         streamedVersionRef.current = data.latest_version?.id ?? null;
         const API_URL =
           process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -203,10 +203,15 @@ export function ReviewProvider({
             created_by: "",
             created_at: v.created_at,
             deleted_at: null,
+            is_published: v.is_published === true,
             files: [],
           })) as AssetVersion[];
           setVersions(mapped);
-          if (mapped.length > 0) setCurrentVersion(mapped[0]);
+          const initial =
+            mapped.find((v) => v.id === streamedVersionRef.current) ??
+            mapped.find((v) => v.is_published) ??
+            mapped[0];
+          if (initial) setCurrentVersion(initial);
           else if (data.latest_version) setCurrentVersion(data.latest_version);
         } catch {
           if (data.latest_version) setCurrentVersion(data.latest_version);

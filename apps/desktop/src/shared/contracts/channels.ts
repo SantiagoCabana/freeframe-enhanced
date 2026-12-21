@@ -6,7 +6,7 @@
 import type { ActivityEntry, ActivityEntryInput } from './activity.js';
 import type { IpcResult, VideoId } from './common.js';
 import type { ConversionBatchEvent, ConversionBatchState, ConversionJobSnapshot, ConversionProbe, ConversionProgress, ConversionWaiting, ConvertResult } from './convert.js';
-import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectSummary, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
+import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectSummary, RecentVideoSummary, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
 import type { PublicationJobInput, PublicationJobSnapshot } from './publication.js';
 import type { AssetPurgeResult, FolderPurgeResult, OrphanPurgeResult, OrphanScanResult, ProjectPurgeResult } from './purge.js';
 import type { ShareOptions, ShareSummary, ShareTargetType } from './shares.js';
@@ -62,7 +62,7 @@ export interface InvokeChannelMap {
   'ff:assets': { args: [{ projectId: string; folderId?: string | null }]; result: IpcResult<AssetSummary[]> };
   'ff:searchAssets': { args: [string]; result: IpcResult<AssetSearchResult[]> };
   'ff:asset': { args: [string]; result: IpcResult<AssetSummary> };
-  'ff:assetStream': { args: [string]; result: IpcResult<AssetStreamResult> };
+  'ff:assetStream': { args: [string, (string | null)?]; result: IpcResult<AssetStreamResult> };
   'ff:downloadQualities': { args: [string]; result: IpcResult<import('./downloads.js').DownloadQuality[]> };
   'ff:downloadStart': { args: [string, string, string]; result: IpcResult<import('./downloads.js').DownloadSnapshot | null> };
   'ff:downloadState': { args: []; result: IpcResult<import('./downloads.js').DownloadSnapshot[]> };
@@ -72,6 +72,8 @@ export interface InvokeChannelMap {
   'ff:thumbnailHistory': { args: [string]; result: IpcResult<ThumbnailHistoryItem[]> };
   'ff:activateThumbnail': { args: [{ assetId: string; thumbnailId: string }]; result: IpcResult<ThumbnailUploadResult> };
   'ff:versions': { args: [string]; result: IpcResult<AssetVersionSummary[]> };
+  'ff:publishVersion': { args: [string, string]; result: IpcResult<AssetVersionSummary> };
+  'ff:recentVideos': { args: [number, number]; result: IpcResult<RecentVideoSummary[]> };
   'ff:updateAsset': { args: [{ assetId: string; changes: Partial<Pick<AssetSummary, 'name' | 'description'>> }]; result: IpcResult<AssetSummary> };
   'ff:deleteAsset': { args: [string]; result: IpcResult<{ deleted: true }> };
   'ff:moveAsset': { args: [{ assetId: string; folderId: string | null }]; result: IpcResult<AssetSummary> };

@@ -14,6 +14,7 @@ import type { ViewFilter, ViewSort } from '../uploads-model.js';
 import { closeAccountMenu, doLogin, toggleLoginForm } from './account.js';
 import { createFolderAt, favoriteAction, report, trashCurrentFolder } from './actions.js';
 import { expanded, invalidateContent, invalidateProjectContent } from './cache.js';
+import { refreshRecent } from './recent.js';
 import { accountMenu, accountTrigger, filterSelect, folderMenuBtn, gridNode, loginCloseBtn, loginForm, loginModal, newFolderBtn, newProjectBtn, panelNode, refreshBtn, sidebarNewProjectBtn, sidebarNode, sidebarToggleBtn, sortSelect, uploadBtn, viewGridBtn, viewListBtn } from './dom-refs.js';
 import { load } from './lifecycle.js';
 import { enterProject, goRoot } from './navigate.js';
@@ -55,6 +56,7 @@ async function refreshCurrentView(): Promise<void> {
   await Promise.all(openProjects.map((project) => ensureFolderTree(project.id)));
   renderTree();
   await load({ force: true });
+  refreshRecent();
 }
 refreshBtn.addEventListener('click', refreshCurrentView);
 
@@ -202,12 +204,16 @@ const completedPublicationJobs = new Set<string>();
 
 onPublicationQueue((jobs) => {
   let refreshCurrentProject = false;
+  let finishedAny = false;
   for (const job of jobs) {
     if (job.phase !== 'done' || completedPublicationJobs.has(job.id)) continue;
     completedPublicationJobs.add(job.id);
+    finishedAny = true;
     if (job.options.projectId !== projectId) continue;
     refreshCurrentProject = true;
   }
+  // Una version nueva lista sube su video al principio de Recientes.
+  if (finishedAny) refreshRecent();
   if (!refreshCurrentProject) return;
   invalidateProjectContent(projectId);
   void reloadProjectTree(projectId);

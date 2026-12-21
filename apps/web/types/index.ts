@@ -163,6 +163,11 @@ export interface AssetVersion {
   deleted_at: string | null;
   /** When the upload last moved; see `mergeHistoryAssets`. */
   last_activity_at?: string | null;
+  ready_at?: string | null;
+  /** Ready but not yet published: share links do not show it. */
+  is_private?: boolean;
+  /** The version share links play. */
+  is_published?: boolean;
   files?: MediaFile[];
 }
 

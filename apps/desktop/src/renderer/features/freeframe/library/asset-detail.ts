@@ -14,6 +14,7 @@ import { cachedRead, viewCache } from './cache.js';
 import { barNode, detailNode, gridNode } from './dom-refs.js';
 import { load } from './lifecycle.js';
 import { saveNavigation, scheduleNavigationSave } from './navigation-store.js';
+import { confirmDialog } from '../../../core/prompt-dialog.js';
 import { buildShareSection } from './share-section.js';
 import { currentAsset, disposePlayer, loadGeneration, menuSeq, pendingScrollTop, projectId, setCurrentAsset, setDisposePlayer, setMenuSeq, setPendingScrollTop, setView, trail, view } from './state.js';
 import { errorMessage } from './types.js';
@@ -28,6 +29,114 @@ import { fallbackToGrid } from './views.js';
  * escritura al terminar para no perder el ultimo cambio.
  */
 export type EditableAssetField = 'name' | 'description';
+
+/**
+ * Version que se previsualiza en esta ventana, por video. Es una eleccion
+ * local: nunca cambia lo que reproduce el enlace compartido. Solo el boton
+ * "Publicar esta version" lo hace.
+ */
+const previewedVersions = new Map<string, string>();
+
+function isReadyVersion(version: AssetVersionSummary): boolean {
+  return version.processing_status === 'ready';
+}
+
+function defaultVersion(versions: AssetVersionSummary[]): AssetVersionSummary | null {
+  return versions.find((version) => version.is_published && isReadyVersion(version))
+    || versions.find(isReadyVersion)
+    || null;
+}
+
+function previewedVersion(assetId: string, versions: AssetVersionSummary[]): AssetVersionSummary | null {
+  const chosen = previewedVersions.get(assetId);
+  const match = chosen ? versions.find((version) => version.id === chosen && isReadyVersion(version)) : null;
+  if (!match) previewedVersions.delete(assetId);
+  return match || defaultVersion(versions);
+}
+
+function versionLabel(version: AssetVersionSummary): string {
+  return `Versión ${version.version_number}`;
+}
+
+function buildVersionSection(asset: AssetSummary, versions: AssetVersionSummary[],
+  selected: AssetVersionSummary | null, keepScroll: () => void): HTMLElement {
+  const section = el('section', 'detail-versions');
+  section.setAttribute('aria-labelledby', 'detail-versions-title');
+  const heading = el('h2', 'detail-versions-title', 'Versiones');
+  heading.id = 'detail-versions-title';
+  section.appendChild(heading);
+  section.appendChild(el('p', 'detail-versions-hint',
+    'Elegir una versión solo la muestra aquí. El enlace compartido sigue mostrando la versión publicada.'));
+
+  if (!versions.length) {
+    section.appendChild(el('p', 'detail-versions-empty', 'Este video todavía no tiene versiones.'));
+    return section;
+  }
+
+  const list = el('ul', 'detail-version-list');
+  for (const version of versions) {
+    const versionId = version.id;
+    if (!versionId) continue;
+    const item = el('li', 'detail-version-item');
+    const choice = el('button', 'detail-version-choice');
+    choice.type = 'button';
+    choice.dataset.versionId = versionId;
+    const ready = isReadyVersion(version);
+    const isSelected = selected?.id === versionId;
+    choice.disabled = !ready;
+    choice.setAttribute('aria-pressed', String(isSelected));
+    if (isSelected) choice.classList.add('is-selected');
+    const name = el('span', 'detail-version-name', versionLabel(version));
+    const meta = el('span', 'detail-version-meta', formatDate(version.ready_at || version.created_at));
+    const badges = el('span', 'detail-version-badges');
+    if (version.is_published) badges.appendChild(el('span', 'detail-version-badge is-published', 'Publicada'));
+    else if (ready && version.is_private) badges.appendChild(el('span', 'detail-version-badge is-private', 'Privada'));
+    if (!ready) badges.appendChild(el('span', 'detail-version-badge', version.processing_status === 'failed' ? 'Con error' : 'Procesando'));
+    if (isSelected) badges.appendChild(el('span', 'detail-version-badge is-previewing', 'Viendo'));
+    choice.append(name, meta, badges);
+    choice.addEventListener('click', () => {
+      if (isSelected || !ready) return;
+      previewedVersions.set(asset.id, versionId);
+      keepScroll();
+      void load();
+    });
+    item.appendChild(choice);
+    list.appendChild(item);
+  }
+  section.appendChild(list);
+
+  const selectedId = selected?.id;
+  if (selected && selectedId && !selected.is_published) {
+    const publish = el('button', 'detail-action detail-publish-version');
+    publish.type = 'button';
+    publish.append(icon('upload', 'menu-icon'), el('span', 'detail-action-label', 'Publicar esta versión'));
+    publish.addEventListener('click', async () => {
+      const confirmed = await confirmDialog({
+        title: `¿Publicar la ${versionLabel(selected).toLowerCase()}?`,
+        message: 'Quienes abran el enlace de este video verán esta versión. La dirección y los ajustes del enlace no cambian.',
+        confirmLabel: 'Publicar esta versión'
+      });
+      if (!confirmed) return;
+      publish.disabled = true;
+      try {
+        const response = await window.api.freeframe.publishVersion(asset.id, selectedId);
+        if (!response.ok) { report(response.error || 'No se pudo publicar la versión.'); return; }
+        report(`${versionLabel(selected)} publicada.`);
+        viewCache.delete(`asset:${asset.id}`);
+        keepScroll();
+        await load({ force: true });
+      } catch (cause) {
+        report(errorMessage(cause, 'No se pudo publicar la versión.'));
+      } finally {
+        if (publish.isConnected) publish.disabled = false;
+      }
+    });
+    section.appendChild(publish);
+  } else if (selected) {
+    section.appendChild(el('p', 'detail-versions-status', 'Esta es la versión que muestra el enlace compartido.'));
+  }
+  return section;
+}
 
 function updateAssetLocally(asset: AssetSummary, field: EditableAssetField, value: string): void {
   if (field === 'name') {
@@ -153,7 +262,7 @@ function buildEditableAssetField(
 }
 
 function buildVideoDetails(asset: AssetSummary, file: NonNullable<AssetVersionSummary['files']>[number], streamUrl: string,
-  versions: AssetVersionSummary[]): HTMLElement {
+  versions: AssetVersionSummary[], shown: AssetVersionSummary | null): HTMLElement {
   const block = el('section', 'video-details-block');
   block.appendChild(el('h2', 'video-details-heading', 'Detalles del video'));
   block.append(
@@ -254,7 +363,7 @@ function buildVideoDetails(asset: AssetSummary, file: NonNullable<AssetVersionSu
   addFileFact('FPS codificado', file.fps ? String(file.fps) : '');
   addFileFact('Archivo original', file.original_filename || '');
   addFileFact('Subido el', formatDate(asset.created_at));
-  addFileFact('Estado', (asset.latest_version && asset.latest_version.processing_status) || asset.status || '');
+  addFileFact('Estado', (shown && shown.processing_status) || asset.status || '');
   addFileFact('Versiones', versions.length ? String(versions.length) : '');
   addFileFact('Modificado', formatDate(asset.updated_at));
   addFileFact('Creado', formatDate(asset.created_at));
@@ -308,21 +417,30 @@ export async function loadAssetView(generation: number): Promise<void> {
   viewCache.set(key, { asset, versions });
   report(`${versions.length} ${versions.length === 1 ? 'versión' : 'versiones'}`);
 
+  const selected = previewedVersion(assetId, versions);
+  const shownVersion = selected || asset.latest_version || null;
+  // La portada del video corresponde a su ultima version; al previsualizar
+  // otra no se usa para no mostrar una imagen que no le pertenece.
+  const poster = !selected || !asset.latest_version || selected.id === asset.latest_version.id
+    ? asset.thumbnail_url || ''
+    : '';
   const cover = el('div', 'detail-cover');
-  const file = (asset.latest_version && asset.latest_version.files && asset.latest_version.files[0]) || {};
+  const file = (shownVersion && shownVersion.files && shownVersion.files[0]) || {};
   const video = document.createElement('video');
   video.controls = true;
   video.preload = 'metadata';
   video.playsInline = true;
-  video.setAttribute('aria-label', `Reproducir ${asset.name}`);
-  if (asset.thumbnail_url) video.poster = asset.thumbnail_url;
+  video.setAttribute('aria-label', selected
+    ? `Reproducir ${asset.name}, ${versionLabel(selected).toLowerCase()}`
+    : `Reproducir ${asset.name}`);
+  if (poster) video.poster = poster;
   cover.appendChild(video);
 
   const stage = el('div', 'detail-media-stage');
-  if (asset.thumbnail_url) {
+  if (poster) {
     const ambient = document.createElement('img');
     ambient.className = 'detail-media-ambient';
-    ambient.src = asset.thumbnail_url;
+    ambient.src = poster;
     ambient.alt = '';
     ambient.draggable = false;
     ambient.setAttribute('aria-hidden', 'true');
@@ -332,9 +450,10 @@ export async function loadAssetView(generation: number): Promise<void> {
   const content = el('div', 'detail-content');
   const scroll = el('div', 'detail-scroll');
   const information = el('div', 'detail-information');
-  information.appendChild(buildVideoDetails(asset, file, '', versions));
+  information.appendChild(buildVideoDetails(asset, file, '', versions, shownVersion));
   content.append(stage, information);
   scroll.appendChild(content);
+  const keepScroll = (): void => { setPendingScrollTop(scroll.scrollTop); };
 
   const rail = el('aside', 'detail-rail');
   const railActions = el('div', 'detail-rail-actions');
@@ -353,7 +472,8 @@ export async function loadAssetView(generation: number): Promise<void> {
     railActions.appendChild(openBtn);
   }
 
-  rail.append(railActions, buildShareSection(asset, () => load()));
+  rail.append(railActions, buildVersionSection(asset, versions, selected, keepScroll),
+    buildShareSection(asset, () => load()));
 
   detailNode.replaceChildren(scroll, rail);
   detailNode.dataset.assetId = assetId;
@@ -380,10 +500,10 @@ export async function loadAssetView(generation: number): Promise<void> {
   attachFloatingMenu(menuBtn, assetActions(asset, { includeOpen: false }), `detail-${menuSeq}`);
   if (actionsHost) actionsHost.appendChild(menuBtn);
 
-  const streamResponse = await window.api.freeframe.assetStream(assetId);
+  const streamResponse = await window.api.freeframe.assetStream(assetId, selected?.id ?? null);
   if (generation !== loadGeneration || view !== 'asset' || currentAsset?.id !== assetId) return;
   const streamUrl = streamResponse.ok ? streamResponse.data?.url || '' : '';
-  information.replaceChildren(buildVideoDetails(asset, file, streamUrl, versions));
+  information.replaceChildren(buildVideoDetails(asset, file, streamUrl, versions, shownVersion));
 
   const showPlayerError = (message: string): void => {
     const previous = cover.querySelector('.detail-player-error');

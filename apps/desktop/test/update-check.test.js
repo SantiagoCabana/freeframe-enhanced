@@ -48,4 +48,24 @@ assert.equal(isAllowedUrl('https://evil.example/app.exe'), false);
 assert.equal(isAllowedUrl('http://drive.google.com/x'), false);
 assert.equal(isAllowedUrl('https://drive.google.com.evil.example/x'), false);
 
+// Releases de este repositorio, y de ningun otro.
+const releases = 'https://github.com/SantiagoCabana/freeframe-enhanced/releases';
+for (const url of [`${releases}/latest`, `${releases}/tag/desktop-v1.2.3`, `${releases}/latest/download/FreeFrame-Desktop.AppImage`]) {
+  assert.equal(isAllowedUrl(url), true, url);
+  assert.equal(parsePublished({ version: '1.2.3', url }).url, url);
+}
+for (const url of [
+  'https://github.com/SantiagoCabana/otro/releases/latest',
+  'https://github.com/SantiagoCabana/freeframe-enhanced',
+  'https://github.com/SantiagoCabana/freeframe-enhanced/archive/main.zip',
+  `${releases}/../../otro/releases`,
+  `${releases}/latest?x=1`,
+  'https://github.com.evil.example/SantiagoCabana/freeframe-enhanced/releases/latest',
+  'http://github.com/SantiagoCabana/freeframe-enhanced/releases/latest',
+  'https://user@github.com/SantiagoCabana/freeframe-enhanced/releases/latest'
+]) {
+  assert.equal(isAllowedUrl(url), false, url);
+  assert.equal(parsePublished({ version: '1.2.3', url }), null, url);
+}
+
 console.log('update-check: PASS');

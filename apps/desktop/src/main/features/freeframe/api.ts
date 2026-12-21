@@ -23,7 +23,7 @@
 
 const session = require('./session');
 
-type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type TargetService = 'api' | 'ingest';
 type JsonRecord = Record<string, unknown>;
 
@@ -61,6 +61,8 @@ interface CompleteResult {
   assetId: string;
   versionId: string;
   status: string;
+  /** La versión quedó privada hasta que alguien la publique. Null si el servidor no lo informa. */
+  isPrivate: boolean | null;
 }
 
 interface UploadedFile {
@@ -411,14 +413,21 @@ function listAssets(projectId: string, folderId = 'root') {
 }
 
 function getAsset(assetId: string) { return authed(`/assets/${assetId}`); }
-async function getAssetStream(assetId: string): Promise<{ url: string }> {
-  const data = record(await authed(`/assets/${assetId}/stream`), 'reproducción del video');
+async function getAssetStream(assetId: string, versionId?: string | null): Promise<{ url: string }> {
+  const path = queryPath(`/assets/${assetId}/stream`, { version_id: versionId });
+  const data = record(await authed(path), 'reproducción del video');
   const streamUrl = requiredString(data.url, 'stream.url');
   const current = session.get();
   if (!current) throw new ApiError('No hay sesión activa.', 401, null);
   return { url: new URL(streamUrl, `${normalizeBaseUrl(current.baseUrl)}/`).toString() };
 }
 function listVersions(assetId: string) { return authed(`/assets/${assetId}/versions`); }
+function publishVersion(assetId: string, versionId: string) {
+  return authed(`/assets/${assetId}/published-version`, { method: 'PUT', body: { version_id: versionId } });
+}
+function listRecentVideos(skip = 0, limit = 20) {
+  return authed(queryPath('/me/recent-videos', { skip, limit }));
+}
 function updateAsset(assetId: string, changes: unknown) {
   return authed(`/assets/${assetId}`, { method: 'PATCH', body: changes });
 }
@@ -585,7 +594,8 @@ async function completeIngest(versionId: string, uploadedBytes: number): Promise
   return {
     assetId: requiredString(body.asset_id, 'asset_id'),
     versionId: requiredString(body.version_id, 'version_id'),
-    status: requiredString(body.status, 'status')
+    status: requiredString(body.status, 'status'),
+    isPrivate: typeof body.is_private === 'boolean' ? body.is_private : null
   };
 }
 
@@ -846,6 +856,8 @@ module.exports = {
   getAsset,
   getAssetStream,
   listVersions,
+  publishVersion,
+  listRecentVideos,
   updateAsset,
   deleteAsset,
   moveAsset,

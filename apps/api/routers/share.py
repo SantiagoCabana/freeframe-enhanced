@@ -18,7 +18,7 @@ from ..models.folder import Folder
 from ..models.share import AssetShare, ShareLink, ShareLinkItem, SharePermission, ShareLinkActivity, ShareActivityAction
 from ..models.activity import ActivityLog, ActivityAction
 from ..models.branding import ProjectBranding
-from ..models.asset import AssetVersion, AssetType, MediaFile, ProcessingStatus
+from ..models.asset import AssetVersion, AssetType, MediaFile
 from ..models.comment import Comment, COMMENT_TREE_MAX_DEPTH
 from ..schemas.share import (
     DirectShareCreate,
@@ -44,6 +44,7 @@ from ..services.permissions import (
 from ..services.auth_service import bcrypt_password_bytes
 from ..services.redis_service import create_share_session
 from ..services.search import escape_like
+from ..services import publication
 from ..services.owned_keys import is_project_logo_key, sign_if_owned
 from ..services.avatar_keys import sign_avatar
 from ..services.s3_service import generate_presigned_get_url, build_download_filename
@@ -131,24 +132,13 @@ def _log_share_activity(
 
 
 def _get_latest_media_file(db: Session, asset_id: uuid.UUID) -> Optional[MediaFile]:
-    """Get the first media file from the latest ready version of an asset."""
-    version = db.query(AssetVersion).filter(
-        AssetVersion.asset_id == asset_id,
-        AssetVersion.deleted_at.is_(None),
-        AssetVersion.processing_status == ProcessingStatus.ready,
-    ).order_by(AssetVersion.version_number.desc()).first()
-    if not version:
-        return None
-    return db.query(MediaFile).filter(MediaFile.version_id == version.id).first()
+    """The media file of the version share links play: the published version."""
+    return publication.media_file_of(db, publication.published_version(db, asset_id))
 
 
 def _latest_version_comment_count(db: Session, asset_id: uuid.UUID) -> int:
     """Count public comments rendered in the asset's share-grid preview."""
-    version = db.query(AssetVersion).filter(
-        AssetVersion.asset_id == asset_id,
-        AssetVersion.deleted_at.is_(None),
-        AssetVersion.processing_status == ProcessingStatus.ready,
-    ).order_by(AssetVersion.version_number.desc()).first()
+    version = publication.published_version(db, asset_id)
     if not version:
         return 0
 
@@ -183,11 +173,9 @@ def _latest_version_comment_count(db: Session, asset_id: uuid.UUID) -> int:
     return db.query(sa_func.count(comment_tree.c.id)).select_from(comment_tree).scalar() or 0
 
 def _ready_version_count(db: Session, asset_id: uuid.UUID) -> int:
-    """Number of ready versions available for an asset (shown on the share preview card)."""
-    return db.query(sa_func.count(AssetVersion.id)).filter(
-        AssetVersion.asset_id == asset_id,
-        AssetVersion.deleted_at.is_(None),
-        AssetVersion.processing_status == ProcessingStatus.ready,
+    """Number of public versions available for an asset (shown on the share preview card)."""
+    return publication.public_versions_query(db, asset_id).with_entities(
+        sa_func.count(AssetVersion.id)
     ).scalar() or 0
 
 
@@ -1535,21 +1523,16 @@ def get_folder_share_assets(
 def _share_media_file(db: Session, link, asset, version_id: Optional[uuid.UUID]) -> MediaFile:
     """The media file a share link serves for an asset.
 
-    When the share link enables "Show all versions", `version_id` selects a specific ready
-    version; otherwise (or when omitted/invalid) the latest ready version is served.
+    When the share link enables "Show all versions", `version_id` selects a specific public
+    version; otherwise (or when omitted/not visible) the published version is served.
+    Private versions are never served.
     """
     media_file = None
     if version_id and link.show_versions:
-        version = db.query(AssetVersion).filter(
-            AssetVersion.id == version_id,
-            AssetVersion.asset_id == asset.id,
-            AssetVersion.deleted_at.is_(None),
-            AssetVersion.processing_status == ProcessingStatus.ready,
-        ).first()
+        version = publication.public_versions_query(db, asset.id).filter(AssetVersion.id == version_id).first()
         if version:
             media_file = db.query(MediaFile).filter(MediaFile.version_id == version.id).first()
     if not media_file:
-        # No (or non-visible) version requested — fall back to the latest ready version.
         media_file = _get_latest_media_file(db, asset.id)
     if not media_file:
         raise HTTPException(status_code=404, detail="No ready media file found")
@@ -1710,24 +1693,25 @@ def get_share_asset_versions(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_user),
 ):
-    """Public endpoint — optional auth. Lists a shared asset's ready versions for the viewer.
+    """Public endpoint — optional auth. Lists a shared asset's public versions for the viewer.
 
     Only returns multiple versions when the share link enables "Show all versions"; otherwise
-    only the latest ready version is exposed to the guest.
+    only the published version is exposed to the guest. Private versions are never listed.
     """
     link = validate_share_link_with_session(db, token, share_session=share_session, current_user=current_user)
 
     asset = _get_asset(db, asset_id)
     validate_asset_in_share(db, link, asset)
 
-    versions = db.query(AssetVersion).filter(
-        AssetVersion.asset_id == asset.id,
-        AssetVersion.deleted_at.is_(None),
-        AssetVersion.processing_status == ProcessingStatus.ready,
-    ).order_by(AssetVersion.version_number.desc()).all()
-
-    if not link.show_versions:
-        # Version history hidden — expose only the latest ready version.
-        versions = versions[:1]
-
-    return versions
+    versions = publication.link_visible_versions(db, link, asset.id)
+    published = publication.published_version(db, asset.id) if link.show_versions else (versions[0] if versions else None)
+    return [
+        ShareAssetVersionItem(
+            id=v.id,
+            version_number=v.version_number,
+            processing_status=getattr(v.processing_status, "value", v.processing_status),
+            created_at=v.created_at,
+            is_published=published is not None and v.id == published.id,
+        )
+        for v in versions
+    ]

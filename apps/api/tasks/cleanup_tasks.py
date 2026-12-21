@@ -129,6 +129,8 @@ def _purge_version(db, version_id, counts: PurgeCounts) -> None:
     for c in db.query(Comment).filter(Comment.version_id == version_id).all():
         _purge_comment(db, c.id, counts)
     db.query(Approval).filter(Approval.version_id == version_id).delete(synchronize_session=False)
+    db.query(Asset).filter(Asset.published_version_id == version_id).update(
+        {Asset.published_version_id: None}, synchronize_session=False)
     db.query(AssetVersion).filter(AssetVersion.id == version_id).delete(synchronize_session=False)
     counts.versions += 1
     db.flush()

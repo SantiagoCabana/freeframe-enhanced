@@ -13,7 +13,8 @@ from ..models.project import Project, ProjectMember, ProjectRole
 from ..models.share import AssetShare
 from ..models.activity import Mention, Notification, NotificationType
 from ..models.comment import Comment, COMMENT_TREE_MAX_DEPTH
-from ..schemas.asset import AssetResponse, AssetVersionResponse, AssetUpdate, StreamUrlResponse, MediaFileResponse, DownloadOption
+from ..schemas.asset import AssetResponse, AssetVersionResponse, AssetUpdate, StreamUrlResponse, MediaFileResponse, DownloadOption, PublishVersionRequest
+from ..services import publication
 from ..schemas.notification import AssignmentUpdate
 from ..services.permissions import require_project_role, require_project_visible, require_asset_access, can_access_asset
 from ..services.activity_service import log_activity
@@ -345,10 +346,54 @@ def list_asset_versions(
     for f in all_files:
         files_by_version.setdefault(f.version_id, []).append(f)
 
+    published = publication.published_version(db, asset_id)
     for v in versions:
         vr = AssetVersionResponse.model_validate(v)
         vr.files = [MediaFileResponse.model_validate(f) for f in files_by_version.get(v.id, [])]
+        vr.is_published = published is not None and v.id == published.id
         result.append(vr)
+    return result
+
+
+@router.put("/assets/{asset_id}/published-version", response_model=AssetVersionResponse)
+def publish_asset_version(
+    asset_id: uuid.UUID,
+    body: PublishVersionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Make one ready version the one every share link of this asset plays.
+
+    Share links themselves are never created, changed or removed here: their
+    address and settings stay as they are; only the version they resolve changes.
+    """
+    asset = db.query(Asset).filter(Asset.id == asset_id, Asset.deleted_at.is_(None)).with_for_update().first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    require_project_role(db, asset.project_id, current_user, ProjectRole.editor)
+    version = db.query(AssetVersion).filter(
+        AssetVersion.id == body.version_id,
+        AssetVersion.asset_id == asset.id,
+        AssetVersion.deleted_at.is_(None),
+    ).with_for_update().first()
+    if not version:
+        raise HTTPException(status_code=404, detail="Version not found")
+    if version.processing_status != ProcessingStatus.ready:
+        raise HTTPException(status_code=409, detail="Version is not ready")
+    media = db.query(MediaFile).filter(MediaFile.version_id == version.id).first()
+    if not media or not media.s3_key_processed:
+        raise HTTPException(status_code=409, detail="Version has no playable media")
+    previous = asset.published_version_id
+    version.is_private = False
+    asset.published_version_id = version.id
+    log_activity(db, 'version_published', user_id=current_user.id, project_id=asset.project_id, asset_id=asset.id,
+                 payload={'version_id': str(version.id), 'version_number': version.version_number,
+                          'previous_version_id': str(previous) if previous else None})
+    db.commit()
+    db.refresh(version)
+    result = AssetVersionResponse.model_validate(version)
+    result.files = [MediaFileResponse.model_validate(media)]
+    result.is_published = True
     return result
 
 

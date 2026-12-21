@@ -46,7 +46,7 @@ function register(): void {
   ipcMain.handle('ff:searchAssets', (_event: IpcMainInvokeEvent, query: string) =>
     guard(async () => api.search(String(query || '').trim()), []));
   ipcMain.handle('ff:asset', (_event: IpcMainInvokeEvent, assetId: string) => guard(async () => api.getAsset(assetId)));
-  ipcMain.handle('ff:assetStream', (_event: IpcMainInvokeEvent, assetId: string) => guard(async () => api.getAssetStream(assetId)));
+  ipcMain.handle('ff:assetStream', (_event: IpcMainInvokeEvent, assetId: string, versionId?: string | null) => guard(async () => api.getAssetStream(assetId, versionId)));
   ipcMain.handle('ff:uploadThumbnail', (_event: IpcMainInvokeEvent, payload: {
     assetId: string;
     source: { filePath?: string; streamUrl?: string; timeSeconds?: number };
@@ -57,6 +57,8 @@ function register(): void {
     { assetId, thumbnailId }: { assetId: string; thumbnailId: string }) =>
     guard(async () => api.activateThumbnail(assetId, thumbnailId)));
   ipcMain.handle('ff:versions', (_event: IpcMainInvokeEvent, assetId: string) => guard(async () => api.listVersions(assetId), []));
+  ipcMain.handle('ff:publishVersion', (_event: IpcMainInvokeEvent, assetId: string, versionId: string) => guard(async () => api.publishVersion(assetId, versionId)));
+  ipcMain.handle('ff:recentVideos', (_event: IpcMainInvokeEvent, skip: number, limit: number) => guard(async () => api.listRecentVideos(skip, limit), []));
   ipcMain.handle('ff:updateAsset', (_event: IpcMainInvokeEvent, { assetId, changes }: { assetId: string; changes: unknown }) =>
     guard(async () => api.updateAsset(assetId, changes)));
   ipcMain.handle('ff:deleteAsset', (_event: IpcMainInvokeEvent, assetId: string) => guard(async () => {
