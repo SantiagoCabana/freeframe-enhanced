@@ -18,7 +18,7 @@ from ..models.folder import Folder
 from ..models.project import ProjectRole
 from ..models.user import User
 from ..schemas.hls_ingest import CompleteIngest, InitiateIngest, PresignBatch, VersionRequest
-from ..services import s3_service, storage
+from ..services import publication, s3_service, storage
 from ..services.hls_download import archive_objects, resolve_hls_reference
 from ..services.hls_ingest_paths import CONTENT_TYPES, build_prefix
 from ..services.permissions import folder_chain_is_live, require_project_role
@@ -229,10 +229,19 @@ def complete(body: CompleteIngest, db: Session = Depends(get_db), user: User = D
         f["path"] == "thumbnail.jpg" and f["size_bytes"] > 0 for f in files) else None
     media.file_size_bytes = total
     media.derived_size_bytes = 0
+    # Serialise against a concurrent publish or completion on the same asset, so
+    # two versions finishing together cannot both conclude they are the first.
+    db.query(Asset).filter(Asset.id == asset.id).with_for_update().first()
+    # A new version of an asset that already has a public one stays private until
+    # it is published explicitly; share links keep playing what they played.
+    has_public = publication.public_versions_query(db, asset.id).filter(AssetVersion.id != version.id).first()
+    now = datetime.now(timezone.utc)
+    version.is_private = has_public is not None
     version.processing_status = ProcessingStatus.ready
-    version.last_activity_at = datetime.now(timezone.utc)
+    version.ready_at = now
+    version.last_activity_at = now
     db.commit()
-    return {"asset_id": asset.id, "version_id": version.id, "status": "ready"}
+    return {"asset_id": asset.id, "version_id": version.id, "status": "ready", "is_private": version.is_private}
 
 
 @router.post("/abort", status_code=204)

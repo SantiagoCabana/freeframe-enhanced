@@ -48,6 +48,7 @@ from ..schemas.comment import (
 )
 from ..services import s3_service
 from ..services import comment_export
+from ..services import publication
 from ..services.permissions import (
     require_asset_access, can_access_asset, validate_share_link_with_session, validate_asset_in_share,
     require_asset_project_live,
@@ -1037,15 +1038,18 @@ def list_share_comments(
     validate_asset_in_share(db, link, asset)
     asset_id = asset.id
 
-    # The folder/grid preview has no version switcher, so it scopes to the latest ready version.
+    # Only comments on versions this link may show: a private version's comments
+    # stay private, and a link without "show versions" sees only the published one.
+    visible_ids = [v.id for v in publication.link_visible_versions(db, link, asset_id)]
+    if version_id and version_id not in visible_ids:
+        return []
+
+    # The folder/grid preview has no version switcher, so it scopes to the published version.
     if latest_only and not version_id:
-        from ..models.asset import AssetVersion, ProcessingStatus
-        latest = db.query(AssetVersion).filter(
-            AssetVersion.asset_id == asset_id,
-            AssetVersion.deleted_at.is_(None),
-            AssetVersion.processing_status == ProcessingStatus.ready,
-        ).order_by(AssetVersion.version_number.desc()).first()
-        version_id = latest.id if latest else version_id
+        published = publication.published_version(db, asset_id)
+        if published is None:
+            return []
+        version_id = published.id
 
     # Get top-level comments — reuse same format as authenticated endpoint. Internal-visibility
     # comments are team-only and must never reach a public share link.
@@ -1054,6 +1058,7 @@ def list_share_comments(
         Comment.parent_id.is_(None),
         Comment.deleted_at.is_(None),
         Comment.visibility != "internal",
+        Comment.version_id.in_(visible_ids),
     )
     if version_id:
         query = query.filter(Comment.version_id == version_id)
@@ -1117,19 +1122,20 @@ def guest_comment(
         if not owned:
             raise HTTPException(status_code=400, detail="version_id does not belong to this asset")
 
-    # Resolve version_id: the parent's for a reply, else provided, else the latest ready version
+    # Resolve version_id: the parent's for a reply, else provided, else the published version
     if parent:
         version_id = parent.version_id
     elif not version_id:
-        latest = db.query(AssetVersion).filter(
-            AssetVersion.asset_id == asset.id,
-            AssetVersion.deleted_at.is_(None),
-            AssetVersion.processing_status == ProcessingStatus.ready,
-        ).order_by(AssetVersion.version_number.desc()).first()
-        if latest:
-            version_id = latest.id
+        published = publication.published_version(db, asset.id)
+        if published:
+            version_id = published.id
         else:
             raise HTTPException(status_code=400, detail="No ready version found for this asset")
+
+    # A guest may only comment on a version the link shows; a private version
+    # or one hidden by the link is refused, including through a reply.
+    if not publication.link_may_show(db, link, asset.id, version_id):
+        raise HTTPException(status_code=400, detail="This version is not available on this share link")
 
     # An internal comment is team-only and the share listing never returns one,
     # so only a caller with real access to the asset may file it here. The field

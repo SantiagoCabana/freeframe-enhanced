@@ -1,19 +1,19 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import exists, func, or_, select
 import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from ..database import get_db
 from ..middleware.auth import get_current_user
 from ..models.user import User
-from ..models.asset import Asset, AssetType
+from ..models.asset import Asset, AssetType, AssetVersion, ProcessingStatus
 from ..models.folder import Folder
 from ..models.project import Project, ProjectMember
 from ..models.share import AssetShare
 from ..models.activity import Mention, Notification
 from ..models.comment import Comment
-from ..schemas.asset import AssetResponse, NotificationResponse
+from ..schemas.asset import AssetResponse, NotificationResponse, RecentVideoResponse
 from ..routers.assets import _build_asset_response, _build_asset_responses_bulk
 from ..services.search import escape_like
 
@@ -108,6 +108,68 @@ def list_my_assets(
 
     assets = query.order_by(Asset.created_at.desc()).offset(skip).limit(limit).all()
     return _build_asset_responses_bulk(assets, db)
+
+
+@router.get("/recent-videos", response_model=list[RecentVideoResponse])
+def list_recent_videos(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Videos the user can open, newest ready version first.
+
+    A new version of an old video brings it back to the front. Access follows
+    `can_access_asset`: creator, project member, direct share or public project,
+    in a live project, outside any folder in the trash.
+    """
+    activity = func.max(func.coalesce(
+        AssetVersion.ready_at, AssetVersion.last_activity_at, AssetVersion.created_at,
+    )).label("activity_at")
+    ready = (
+        select(AssetVersion.asset_id.label("asset_id"), activity)
+        .where(
+            AssetVersion.deleted_at.is_(None),
+            AssetVersion.processing_status == ProcessingStatus.ready,
+        )
+        .group_by(AssetVersion.asset_id)
+        .subquery()
+    )
+    member = exists().where(
+        ProjectMember.project_id == Asset.project_id,
+        ProjectMember.user_id == current_user.id,
+        ProjectMember.deleted_at.is_(None),
+    )
+    shared = exists().where(
+        AssetShare.asset_id == Asset.id,
+        AssetShare.shared_with_user_id == current_user.id,
+        AssetShare.deleted_at.is_(None),
+    )
+    # Every folder in the trash and everything below one.
+    dead = select(Folder.id).where(Folder.deleted_at.isnot(None)).cte("dead_folders", recursive=True)
+    dead = dead.union(select(Folder.id).join(dead, Folder.parent_id == dead.c.id))
+
+    rows = (
+        db.query(Asset, Project.name, ready.c.activity_at)
+        .join(ready, ready.c.asset_id == Asset.id)
+        .join(Project, Project.id == Asset.project_id)
+        .filter(
+            Asset.deleted_at.is_(None),
+            Asset.asset_type == AssetType.video,
+            Project.deleted_at.is_(None),
+            or_(Asset.created_by == current_user.id, member, shared, Project.is_public.is_(True)),
+            or_(Asset.folder_id.is_(None), Asset.folder_id.notin_(select(dead.c.id))),
+        )
+        .order_by(ready.c.activity_at.desc(), Asset.id.desc())
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+    built = _build_asset_responses_bulk([asset for asset, _, _ in rows], db)
+    return [
+        RecentVideoResponse(**response.model_dump(), project_name=name, activity_at=activity_at)
+        for response, (_, name, activity_at) in zip(built, rows)
+    ]
 
 
 @router.get("/folders")

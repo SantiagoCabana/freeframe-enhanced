@@ -28,6 +28,33 @@ def test_version_optional_and_validated(client):
     }
 
 
+@pytest.mark.parametrize('url', [
+    'https://github.com/SantiagoCabana/freeframe-enhanced/releases/latest',
+    'https://github.com/SantiagoCabana/freeframe-enhanced/releases/tag/desktop-v1.2.3',
+    'https://github.com/SantiagoCabana/freeframe-enhanced/releases/latest/download/FreeFrame-Desktop.exe',
+])
+def test_version_accepts_this_repository_releases(client, url):
+    desktop.desktop_settings.desktop_latest_version = '1.2.3'
+    desktop.desktop_settings.desktop_download_url = url
+    assert client.get('/hls-ingest/desktop-version').json()['url'] == url
+
+
+@pytest.mark.parametrize('url', [
+    'https://github.com/SantiagoCabana/other-repo/releases/latest',
+    'https://github.com/SantiagoCabana/freeframe-enhanced',
+    'https://github.com/SantiagoCabana/freeframe-enhanced/archive/main.zip',
+    'https://github.com/SantiagoCabana/freeframe-enhanced/releases/../../evil/releases',
+    'https://github.com/SantiagoCabana/freeframe-enhanced/releases/latest?x=1',
+    'https://github.com.evil.test/SantiagoCabana/freeframe-enhanced/releases/latest',
+    'http://github.com/SantiagoCabana/freeframe-enhanced/releases/latest',
+    'https://user@github.com/SantiagoCabana/freeframe-enhanced/releases/latest',
+])
+def test_version_rejects_other_github_urls(client, url):
+    desktop.desktop_settings.desktop_latest_version = '1.2.3'
+    desktop.desktop_settings.desktop_download_url = url
+    assert client.get('/hls-ingest/desktop-version').status_code == 404
+
+
 def test_alert_auth_validation_and_limits(client, monkeypatch):
     token = 'a' * 40
     body = {'kind': 'Prueba manual', 'state': 'prueba', 'test': True, 'occurredAt': '2026-01-01T00:00:00Z'}

@@ -256,16 +256,17 @@ async function run() {
   assert.strictEqual(normalizedPrivate.token, 'private', 'reutiliza el único enlace activo sin duplicarlo');
 
   const duplicatePrimary = { token: 'a-primary', is_active: true, ...automaticOptions };
-  await ensurePublicAssetShare({
+  const reused = await ensurePublicAssetShare({
     listAssetShares: async () => [
       { token: 'z-extra', is_active: true, visibility: 'secure' },
       duplicatePrimary
     ],
     createShare: async () => { throw new Error('no esperado'); },
     updateShare: async () => { throw new Error('no esperado'); },
-    deleteShare: async (token) => { assert.strictEqual(token, 'z-extra'); deleteCalls += 1; }
+    deleteShare: async () => { throw new Error('no debe borrar enlaces del usuario'); }
   }, 'asset-duplicates', 'Video');
-  assert(deleteCalls >= 1, 'elimina enlaces activos adicionales y conserva un único enlace');
+  assert.strictEqual(reused.token, 'a-primary', 'reutiliza un enlace existente');
+  assert.strictEqual(deleteCalls, 0, 'nunca elimina, regenera ni modifica enlaces existentes');
 
   let concurrentLists = 0;
   let concurrentCreates = 0;
@@ -312,6 +313,14 @@ async function run() {
     deleteShare: async () => { deleteCalls += 1; }
   }, 'asset-1', 'Video'), /enlace público incompleto/,
   'rechaza enlaces creados sin token');
+  const notRecreated = await ensurePublicAssetShare({
+    listAssetShares: async () => [{ token: 'revoked', is_active: false }],
+    createShare: async () => { throw new Error('una versión nueva no debe regenerar el enlace'); },
+    updateShare: async () => { throw new Error('no esperado'); },
+    deleteShare: async () => { throw new Error('no esperado'); }
+  }, 'asset-old', 'Video', { create: false });
+  assert.strictEqual(notRecreated, null,
+    'una versión nueva de un video sin enlace activo no crea ni regenera enlaces');
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'freeframe-upload-'));
   try {

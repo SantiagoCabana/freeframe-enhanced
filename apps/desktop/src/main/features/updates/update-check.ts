@@ -9,7 +9,17 @@
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 /** Solo el Drive del equipo, aunque el servidor diga otra cosa. */
-const DOWNLOAD_URL_RE = /^https:\/\/(drive|docs)\.google\.com\//i;
+const DRIVE_URL_RE = /^https:\/\/(drive|docs)\.google\.com\//i;
+
+/**
+ * O las releases de este repositorio. Los segmentos `.` y `..` se rechazan:
+ * el navegador los resolveria hacia otro repositorio de GitHub.
+ */
+const RELEASES_URL_RE = /^https:\/\/github\.com\/SantiagoCabana\/freeframe-enhanced\/releases(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._-]+)*\/?$/;
+
+function isDownloadUrl(url: string): boolean {
+  return DRIVE_URL_RE.test(url) || RELEASES_URL_RE.test(url);
+}
 
 const MAX_NOTES = 280;
 
@@ -49,11 +59,11 @@ export function parsePublished(payload: unknown): PublishedVersion | null {
   const version = typeof record.version === 'string' ? record.version.trim() : '';
   const url = typeof record.url === 'string' ? record.url.trim() : '';
   const notes = typeof record.notes === 'string' ? record.notes.replace(/\s+/g, ' ').trim() : '';
-  if (!VERSION_RE.test(version) || !DOWNLOAD_URL_RE.test(url)) return null;
+  if (!VERSION_RE.test(version) || !isDownloadUrl(url)) return null;
   return { version, url, notes: notes ? notes.slice(0, MAX_NOTES) : null };
 }
 
 /** Puerta final antes de `shell.openExternal`. */
 export function isAllowedUrl(url: string): boolean {
-  return DOWNLOAD_URL_RE.test(url);
+  return isDownloadUrl(url);
 }

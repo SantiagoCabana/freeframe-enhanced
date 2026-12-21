@@ -1,6 +1,6 @@
 {
   "name": "freeframe-desktop",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Aplicación de escritorio de FreeFrame para gestionar y publicar videos",
   "main": "dist/main/main.js",
   "scripts": {
@@ -78,10 +78,12 @@
       ]
     },
     "portable": {
-      "splashImage": null
+      "splashImage": null,
+      "artifactName": "FreeFrame-Desktop.${ext}"
     },
     "linux": {
       "target": "AppImage",
+      "artifactName": "FreeFrame-Desktop.${ext}",
       "icon": "assets/icon.png",
       "category": "Video",
       "extraResources": [

@@ -31,6 +31,7 @@ vi.mock('@/lib/api', () => ({ api: { get: vi.fn().mockResolvedValue([]), post: v
 import DashboardLayout from '../layout'
 import { useUploadStore } from '@/stores/upload-store'
 import { signInAs, signOutElsewhere, row } from '@/test/upload-session'
+import { setViewportWidth } from '@/test/setup'
 
 /** The panel's own box: the element that carries its left offset. */
 function panelBox(): HTMLElement {
@@ -42,17 +43,29 @@ describe('the uploads panel beside the sidebar', () => {
     useUploadStore.setState({ files: [], panelOpen: true, historyLoaded: true, historyHasMore: false })
     render(<DashboardLayout><div>page</div></DashboardLayout>)
 
+    fireEvent.click(screen.getByText('toggle'))
+
     expect(panelBox().className).toContain('[--ff-left:52px]')
     expect(panelBox().className).not.toContain('md:[--ff-left:220px]')
   })
 
-  it('moves out to the expanded sidebar\'s edge instead of covering it', () => {
+  it('opens beside the expanded sidebar, which is the default, instead of covering it', () => {
     useUploadStore.setState({ files: [], panelOpen: true, historyLoaded: true, historyHasMore: false })
     render(<DashboardLayout><div>page</div></DashboardLayout>)
 
-    fireEvent.click(screen.getByText('toggle'))
-
     expect(panelBox().className).toContain('md:[--ff-left:220px]')
+  })
+
+  it('starts collapsed on a phone-width screen', () => {
+    setViewportWidth(390)
+    try {
+      useUploadStore.setState({ files: [], panelOpen: true, historyLoaded: true, historyHasMore: false })
+      render(<DashboardLayout><div>page</div></DashboardLayout>)
+
+      expect(panelBox().className).not.toContain('md:[--ff-left:220px]')
+    } finally {
+      setViewportWidth(1024)
+    }
   })
 
   it('keeps the collapsed offset as the base, so a phone never loses the panel', () => {
@@ -62,8 +75,6 @@ describe('the uploads panel beside the sidebar', () => {
     // tab bar sit outside the screen with only a backdrop tap to escape.
     useUploadStore.setState({ files: [], panelOpen: true, historyLoaded: true, historyHasMore: false })
     render(<DashboardLayout><div>page</div></DashboardLayout>)
-
-    fireEvent.click(screen.getByText('toggle'))
 
     expect(panelBox().className).toContain('[--ff-left:52px]')
   })

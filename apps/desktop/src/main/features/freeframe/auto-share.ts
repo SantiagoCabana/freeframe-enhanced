@@ -7,7 +7,7 @@ interface ShareClient {
   deleteShare(token: string): Promise<unknown>;
 }
 
-const pending = new Map<string, Promise<ShareSummary>>();
+const pending = new Map<string, Promise<ShareSummary | null>>();
 
 const AUTOMATIC_OPTIONS = {
   visibility: 'public',
@@ -38,8 +38,9 @@ function isAutomaticShare(share: ShareSummary): boolean {
 async function ensureOne(
   client: ShareClient,
   assetId: string,
-  title: string
-): Promise<ShareSummary> {
+  title: string,
+  create: boolean
+): Promise<ShareSummary | null> {
   const existing = await client.listAssetShares(assetId);
   if (Array.isArray(existing)) {
     const activeShares = existing.filter(isActiveShare)
@@ -47,12 +48,14 @@ async function ensureOne(
         || Number(b.visibility === 'public') - Number(a.visibility === 'public')
         || String(a.created_at || '').localeCompare(String(b.created_at || ''))
         || a.token.localeCompare(b.token));
+    // Los enlaces existentes son del usuario: se reutiliza uno y ninguno se
+    // borra, regenera ni modifica, aunque haya varios.
     const active = activeShares[0];
-    if (active) {
-      for (const extra of activeShares.slice(1)) await client.deleteShare(extra.token);
-      return active;
-    }
+    if (active) return active;
   }
+  // Una versión nueva de un video existente nunca recrea un enlace que el
+  // usuario eliminó o desactivó: solo el primer envío de un video crea uno.
+  if (!create) return null;
 
   const created = await client.createShare('asset', assetId, {
     title,
@@ -64,10 +67,15 @@ async function ensureOne(
   return created;
 }
 
-export function ensurePublicAssetShare(client: ShareClient, assetId: string, title: string): Promise<ShareSummary> {
+export function ensurePublicAssetShare(
+  client: ShareClient,
+  assetId: string,
+  title: string,
+  { create = true }: { create?: boolean } = {}
+): Promise<ShareSummary | null> {
   const current = pending.get(assetId);
   if (current) return current;
-  const operation = ensureOne(client, assetId, title).finally(() => {
+  const operation = ensureOne(client, assetId, title, create).finally(() => {
     if (pending.get(assetId) === operation) pending.delete(assetId);
   });
   pending.set(assetId, operation);

@@ -31,14 +31,23 @@ class DesktopSettings(BaseSettings):
 
 desktop_settings = DesktopSettings()
 
+_DRIVE_URL = re.compile(r"^https://(?:drive|docs)\.google\.com/", re.I)
+# Only this repository's releases; dot segments could resolve to another repository.
+_RELEASES_URL = re.compile(
+    r"^https://github\.com/SantiagoCabana/freeframe-enhanced/releases"
+    r"(?:/(?!\.{1,2}(?:/|$))[A-Za-z0-9._-]+)*/?$"
+)
+
+
+def _allowed_download_url(url: str) -> bool:
+    return bool(_DRIVE_URL.match(url) or _RELEASES_URL.fullmatch(url))
+
 
 @router.get("/hls-ingest/desktop-version")
 def desktop_version():
     version = desktop_settings.desktop_latest_version.strip()
     url = desktop_settings.desktop_download_url.strip()
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not re.match(
-        r"^https://(?:drive|docs)\.google\.com/", url, re.I
-    ):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not _allowed_download_url(url):
         raise HTTPException(404, "Not found")
     notes = " ".join(desktop_settings.desktop_release_notes.split())[:280]
     return {"version": version, "url": url, "notes": notes or None}

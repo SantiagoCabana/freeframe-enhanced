@@ -867,3 +867,30 @@
   margin: 4px 6px;
   background: var(--border);
 }
+
+/* Recientes: barra horizontal en la raiz de la biblioteca, antes de los proyectos. */
+.recent-section, .recent-projects-heading { grid-column: 1 / -1; min-width: 0; width: 100%; }
+.recent-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.recent-title, .recent-projects-heading { margin: 8px 0; font-size: 1.05rem; }
+.recent-controls { display: flex; gap: 6px; }
+.recent-arrow { width: 34px; height: 34px; padding: 0; font-size: 1.4rem; }
+.recent-message { margin: 4px 0; color: var(--text-soft); font-size: .85rem; }
+.recent-strip { display: flex; gap: 14px; overflow-x: auto; padding: 4px 2px 10px; scroll-behavior: smooth; }
+.recent-item { flex: 0 0 220px; min-width: 0; }
+.recent-card { width: 100%; min-width: 0; padding: 0 0 10px; overflow: hidden; text-align: left;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: inherit; cursor: pointer;
+  transition: transform .15s cubic-bezier(0.4, 0, 0.2, 1), border-color .15s cubic-bezier(0.4, 0, 0.2, 1); }
+.recent-card:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+.recent-card:focus-visible, .recent-strip:focus-visible { outline: 2px solid var(--border-strong); outline-offset: 2px; }
+.recent-cover { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; background: var(--surface-hover, #30323a); }
+.recent-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.recent-cover-fallback { font-size: 1.5rem; opacity: .6; }
+.recent-name, .recent-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 7px 10px 0; }
+.recent-name { font-weight: 600; }
+.recent-meta { color: var(--text-soft); font-size: .78rem; }
+.browser-grid.is-list > .recent-section, .browser-grid.is-list > .recent-projects-heading { flex: 0 0 auto; }
+@media (prefers-reduced-motion: reduce) {
+  .recent-strip { scroll-behavior: auto; }
+  .recent-card { transition: none; }
+  .recent-card:hover { transform: none; }
+}
