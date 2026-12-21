@@ -45,7 +45,8 @@ describe('ReviewProvider on a share link with several versions', () => {
     await waitFor(() => expect(result.current.versions).toHaveLength(2))
     await waitFor(() => expect(useReviewStore.getState().currentVersion?.id).toBe('v1'))
     expect(useReviewStore.getState().currentVersion?.is_published).toBe(true)
-    expect(result.current.asset?.stream_url).toBe('https://media.test/v1.m3u8')
+    const asset = result.current.asset as { stream_url?: string } | null
+    expect(asset?.stream_url).toBe('https://media.test/v1.m3u8')
     expect(streamed.some((u) => u.includes('version_id=v2'))).toBe(false)
   })
 })
