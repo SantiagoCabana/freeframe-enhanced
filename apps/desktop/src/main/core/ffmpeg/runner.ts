@@ -3,6 +3,7 @@
 const { spawn } = require('child_process');
 import type { ChildProcess } from 'node:child_process';
 const { getFfmpegPath, ffmpegExists, IS_WINDOWS } = require('./paths');
+const { requestHighQos } = require('../windows-qos');
 
 /** Tope del log de stderr en memoria (una conversion larga emite mucho). */
 const STDERR_LIMIT = 64 * 1024;
@@ -98,21 +99,18 @@ function spawnCommand(args: string[], lowPriority: boolean): { command: string; 
   return { command: getFfmpegPath(), args };
 }
 
-function lowerWindowsPriority(child: ChildProcess): void {
-  if (!IS_WINDOWS || !child.pid) return;
-  // PowerShell cambia la clase del proceso ya creado. Si falla, FFmpeg sigue
-  // funcionando normalmente; nunca se sacrifica una conversión por prioridad.
-  try {
-    const script = `$p=Get-Process -Id ${child.pid} -ErrorAction Stop;$p.PriorityClass='BelowNormal'`;
-    const helper = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      windowsHide: true,
-      stdio: 'ignore'
-    });
-    helper.unref();
-  } catch {
-    // Windows sin PowerShell o proceso ya terminado.
-  }
-}
+/**
+ * En Windows ya no se baja la clase de prioridad del proceso.
+ *
+ * `BelowNormal` parecia una cortesia con el resto del equipo, pero en los
+ * procesadores hibridos (Intel 12a generacion en adelante) el planificador lo
+ * interpreta como "esto no corre prisa" y manda FFmpeg a los nucleos de
+ * eficiencia, de donde ya no vuelve. Combinado con la bajada de calidad de
+ * servicio que Windows aplica al minimizar la ventana, una conversion podia
+ * tardar el doble o parecer detenida. El modo Equilibrado sigue siendo
+ * equilibrado por donde importa: usa el 40% de la CPU y un solo hilo de
+ * filtros. Fuera de Windows se mantiene `nice`, que si respeta los nucleos.
+ */
 
 function runFfmpeg(args: string[], options: RunOptions = {}): Promise<RunResult> {
   const { onStderr, onStdout, onSpawn, lowPriority = false } = options;
@@ -132,7 +130,10 @@ function runFfmpeg(args: string[], options: RunOptions = {}): Promise<RunResult>
     try {
       const invocation = spawnCommand(args, lowPriority);
       child = spawn(invocation.command, invocation.args, { windowsHide: true });
-      if (lowPriority) lowerWindowsPriority(child);
+      // Windows hereda al hijo la calidad de servicio de la ventana: si esta
+      // minimizada, FFmpeg arranca ya castigado. Se le pide alta calidad en
+      // cuanto existe el proceso.
+      requestHighQos(child.pid);
     } catch (err) {
       resolve({ success: false, code: null, stderr: '', error: errorMessage(err) });
       return;

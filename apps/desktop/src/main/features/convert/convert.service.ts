@@ -5,7 +5,7 @@ const fs = require('fs');
 
 const { runFfmpeg } = require('../../core/ffmpeg/runner');
 const { probe } = require('../../core/ffmpeg/probe');
-const { createProgressParser, computeStats } = require('./encoding/progress');
+const { createProgressParser, computeStats, createSpeedTracker } = require('./encoding/progress');
 const { buildLadder } = require('./encoding/ladder');
 const { buildHlsArgs, MASTER_NAME, PLAYLIST_NAME } = require('./encoding/hls');
 const { detectBackend } = require('./encoding/hardware');
@@ -27,7 +27,7 @@ const activityLog = require('../../core/activity-log');
 import type { ChildProcess } from 'node:child_process';
 import type { WebContents } from 'electron';
 import type { ConvertSuccess, EventChannelMap, VideoId } from '../../../shared/contracts/index';
-import type { RawProgress } from './encoding/progress';
+import type { RawProgress, SpeedSummary } from './encoding/progress';
 import type { LadderRung } from './encoding/ladder';
 
 function errorMessage(error: unknown): string {
@@ -53,6 +53,28 @@ function freeDiskBytes(dirPath: string): number | null {
 function formatGiB(bytes: number | null): string {
   if (bytes == null) return 'desconocido';
   return `${(bytes / (1024 ** 3)).toFixed(2)} GiB`;
+}
+
+/** "2.4x", o "desconocida" mientras FFmpeg no reporto ninguna velocidad. */
+function formatSpeed(speed: number | null): string {
+  if (speed == null || !Number.isFinite(speed) || speed <= 0) return 'desconocida';
+  return `${speed.toFixed(2)}x`;
+}
+
+/**
+ * Resumen de velocidad listo para el historial.
+ *
+ * Se guarda con cada conversion terminada: es lo unico que permite comparar
+ * despues un "tarda mucho con la ventana minimizada" contra lo que de verdad
+ * paso en ese equipo.
+ */
+function speedContext(summary: SpeedSummary): Record<string, string | number> {
+  return {
+    velocidadPromedio: formatSpeed(summary.average),
+    velocidadMinima: formatSpeed(summary.min),
+    velocidadMaxima: formatSpeed(summary.max),
+    muestras: summary.samples
+  };
 }
 
 /** Envia un evento al renderer solo si sigue vivo. */
@@ -341,8 +363,18 @@ async function runConversion(inputFile: string, sender: WebContents | null = nul
           path.basename(inputFile));
       }
 
+      const speed = createSpeedTracker();
       const onProgressBlock = createProgressParser((update: RawProgress) => {
         const stats = computeStats(update, durationSec);
+        // Una caida sostenida se anota en el momento, no al final: asi queda
+        // junto a lo que el equipo hizo (minimizar, pasar a bateria) y se puede
+        // leer la secuencia completa.
+        if (speed.track(update.speed)) {
+          activityLog.warning('Conversión',
+            `La velocidad de ${path.basename(inputFile)} cayó a menos de la mitad.`,
+            'Suele ocurrir cuando el sistema relega la aplicación: revisa si la ventana está minimizada o el equipo está con batería.',
+            speedContext(speed.summary()));
+        }
         jobs.update(inputFile, { phase: 'converting', percent: stats.percent, etaSec: stats.etaSec });
         sendTo(sender, 'video:progress', {
           file: inputFile,
@@ -435,6 +467,9 @@ async function runConversion(inputFile: string, sender: WebContents | null = nul
           payload.videoId = videoId;
         }
 
+        activityLog.success('Conversión', `Terminó ${path.basename(inputFile)}.`, backendLabel,
+          speedContext(speed.summary()));
+
         return payload;
       }
 
@@ -448,7 +483,8 @@ async function runConversion(inputFile: string, sender: WebContents | null = nul
         codigoDeSalida: result.code == null ? 'sin código' : result.code,
         espacioLibreEnDisco: formatGiB(freeBefore),
         calidades: rungs.length,
-        motor: backendLabel
+        motor: backendLabel,
+        ...speedContext(speed.summary())
       });
       if (videoId) {
         safeDb(() => videosRepo.failVideo(videoId, {

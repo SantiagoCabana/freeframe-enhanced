@@ -34,6 +34,20 @@ interface ProgressStats {
   etaSec: number | null;
 }
 
+export interface SpeedSummary {
+  samples: number;
+  average: number | null;
+  min: number | null;
+  max: number | null;
+  last: number | null;
+  dropped: boolean;
+}
+
+interface SpeedTracker {
+  track: (speed: number) => boolean;
+  summary: () => SpeedSummary;
+}
+
 function createProgressParser(onUpdate: (progress: RawProgress) => void): (chunk: string | Buffer) => void {
   let buffer = '';
   let current: ProgressFields = {};
@@ -116,4 +130,68 @@ function computeStats(
   return { percent, elapsedSec, etaSec };
 }
 
-module.exports = { createProgressParser, computeStats };
+/** Muestras seguidas por debajo del umbral antes de dar la caida por real. */
+const DROP_STREAK = 3;
+/** Muestras necesarias para tener una referencia de velocidad fiable. */
+const WARMUP_SAMPLES = 5;
+/** Fraccion de la mejor velocidad por debajo de la cual se considera caida. */
+const DROP_SHARE = 0.5;
+
+/**
+ * Resume la velocidad de FFmpeg a lo largo de una conversion.
+ *
+ * Varios usuarios reportaron que convertir se volvia lentisimo con la ventana
+ * minimizada. Sin este resumen, el historial solo decia "empezo" y "termino":
+ * no habia forma de distinguir un equipo lento de uno al que el sistema
+ * relego. Guardar el promedio y la peor racha permite leer un reporte de
+ * "se quedo parado" contra datos reales.
+ *
+ * `track` devuelve true UNA sola vez, cuando la velocidad lleva varias
+ * muestras seguidas muy por debajo de la mejor observada: ese es el momento de
+ * dejar constancia, sin repetirlo en cada bloque de progreso.
+ */
+function createSpeedTracker(): SpeedTracker {
+  let samples = 0;
+  let total = 0;
+  let min: number | null = null;
+  let max: number | null = null;
+  let last: number | null = null;
+  let streak = 0;
+  let dropped = false;
+
+  function track(speed: number): boolean {
+    // FFmpeg emite 0 mientras no tiene el dato: no es una conversion lenta.
+    if (!Number.isFinite(speed) || speed <= 0) return false;
+
+    samples += 1;
+    total += speed;
+    last = speed;
+    if (min === null || speed < min) min = speed;
+    if (max === null || speed > max) max = speed;
+
+    // Al arrancar, FFmpeg todavia no alcanzo su ritmo: comparar contra esas
+    // primeras muestras marcaria una caida en cada conversion.
+    if (dropped || samples <= WARMUP_SAMPLES || max === null) return false;
+
+    streak = speed < max * DROP_SHARE ? streak + 1 : 0;
+    if (streak < DROP_STREAK) return false;
+
+    dropped = true;
+    return true;
+  }
+
+  function summary(): SpeedSummary {
+    return {
+      samples,
+      average: samples > 0 ? total / samples : null,
+      min,
+      max,
+      last,
+      dropped
+    };
+  }
+
+  return { track, summary };
+}
+
+module.exports = { createProgressParser, computeStats, createSpeedTracker };

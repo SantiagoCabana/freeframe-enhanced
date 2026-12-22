@@ -160,6 +160,72 @@ assert.strictEqual(resources.normalizeProfile(undefined), 'turbo', 'quien nunca 
 assert.strictEqual(resources.normalizeProfile('balanced'), 'balanced', 'la elección guardada se respeta');
 assert.strictEqual(resources.normalizeProfile('turbo'), 'turbo');
 assert.strictEqual(resources.normalizeProfile('cualquier-cosa'), 'turbo');
+
+// --- El regreso a Turbo al estrenar la version ---
+// Los equipos que ya tenian equilibrado guardado seguian al 40% aunque el
+// default sea turbo. La marca hace que esto ocurra UNA vez por instalacion.
+const resourceProfilePath = require.resolve('../dist/main/features/convert/encoding/resource-profile');
+function loadResourceProfile(repo) {
+  delete require.cache[resourceProfilePath];
+  const previousLoad = Module._load;
+  Module._load = function patchedRepo(request, parent, isMain) {
+    if (parent?.filename === resourceProfilePath && request === '../../../core/db/preferences.repo') return repo;
+    return previousLoad.call(this, request, parent, isMain);
+  };
+  try {
+    return require(resourceProfilePath);
+  } finally {
+    Module._load = previousLoad;
+    delete require.cache[resourceProfilePath];
+  }
+}
+function fakePreferences(initial) {
+  const values = new Map(Object.entries(initial || {}));
+  return {
+    values,
+    writes: [],
+    get(key, fallback) { return values.has(key) ? values.get(key) : fallback; },
+    set(key, value) { values.set(key, value); this.writes.push(key); }
+  };
+}
+
+const PROFILE_KEY = 'conversion.resourceProfile';
+const RESET_KEY = 'conversion.resourceProfile.turboReset';
+
+const hadBalanced = fakePreferences({ [PROFILE_KEY]: 'balanced' });
+const firstRun = loadResourceProfile(hadBalanced).applyTurboReset();
+assert.deepStrictEqual(firstRun, { applied: true, previous: 'balanced' },
+  'quien tenia equilibrado guardado vuelve a turbo y se le avisa');
+assert.strictEqual(hadBalanced.values.get(PROFILE_KEY), 'turbo');
+assert.strictEqual(hadBalanced.values.get(RESET_KEY), true, 'la marca impide repetirlo');
+
+// Vuelve a elegir equilibrado despues: su eleccion ya no se toca nunca mas.
+hadBalanced.values.set(PROFILE_KEY, 'balanced');
+const secondRun = loadResourceProfile(hadBalanced).applyTurboReset();
+assert.deepStrictEqual(secondRun, { applied: false, previous: null });
+assert.strictEqual(hadBalanced.values.get(PROFILE_KEY), 'balanced',
+  'con la marca puesta, equilibrado se respeta');
+
+// Instalacion nueva: ya estaba en turbo, asi que no hay nada que anunciar.
+const fresh = fakePreferences({});
+const freshRun = loadResourceProfile(fresh).applyTurboReset();
+assert.strictEqual(freshRun.applied, false, 'sin preferencia previa no se avisa de ningun cambio');
+assert.strictEqual(fresh.values.get(PROFILE_KEY), 'turbo');
+assert.strictEqual(fresh.values.get(RESET_KEY), true);
+
+const alreadyTurbo = fakePreferences({ [PROFILE_KEY]: 'turbo' });
+const turboRun = loadResourceProfile(alreadyTurbo).applyTurboReset();
+assert.deepStrictEqual(turboRun, { applied: false, previous: 'turbo' });
+assert.deepStrictEqual(alreadyTurbo.writes, [RESET_KEY], 'a quien ya estaba en turbo solo se le marca');
+
+// Un fallo del almacen de preferencias no puede impedir que la app abra.
+const broken = {
+  get() { throw new Error('base de datos bloqueada'); },
+  set() { throw new Error('base de datos bloqueada'); }
+};
+assert.deepStrictEqual(loadResourceProfile(broken).applyTurboReset(), { applied: false, previous: null },
+  'si el almacen falla, el arranque continua sin perfil nuevo');
+
 if (process.platform !== 'win32') {
   const invocation = runner.spawnCommand(['-version'], true);
   assert.strictEqual(invocation.command, 'nice');
@@ -172,6 +238,31 @@ parse('frame=10\nout_time_us=3000000\nspe');
 parse('ed=2.0x\nprogress=continue\n');
 assert.deepStrictEqual(blocks[0], { outTimeUs: 3000000, speed: 2, frame: 10, done: false });
 assert.deepStrictEqual(progress.computeStats(blocks[0], 10), { percent: 30, elapsedSec: 3, etaSec: 4 });
+
+// --- La velocidad queda registrada para poder leer un "se quedó parado" ---
+const steady = progress.createSpeedTracker();
+assert.strictEqual(steady.track(0), false, 'la velocidad desconocida (0) no cuenta como muestra');
+for (const value of [4, 4, 4, 4, 4, 4]) assert.strictEqual(steady.track(value), false);
+const steadySummary = steady.summary();
+assert.strictEqual(steadySummary.samples, 6, 'solo cuenta las muestras con velocidad real');
+assert.strictEqual(steadySummary.average, 4);
+assert.deepStrictEqual([steadySummary.min, steadySummary.max, steadySummary.last], [4, 4, 4]);
+assert.strictEqual(steadySummary.dropped, false, 'una conversión pareja nunca se reporta como caída');
+
+// El arranque de FFmpeg siempre es lento: no debe contarse como caída.
+const warmup = progress.createSpeedTracker();
+for (const value of [0.5, 0.6, 0.7, 6, 6]) assert.strictEqual(warmup.track(value), false);
+assert.strictEqual(warmup.summary().dropped, false);
+
+const dropping = progress.createSpeedTracker();
+for (const value of [8, 8, 8, 8, 8, 8]) dropping.track(value);
+assert.strictEqual(dropping.track(1), false, 'una muestra suelta puede ser ruido, no se avisa');
+assert.strictEqual(dropping.track(1), false);
+assert.strictEqual(dropping.track(1), true, 'una caída sostenida a menos de la mitad sí se avisa');
+assert.strictEqual(dropping.track(1), false, 'el aviso de caída no se repite en cada bloque');
+const droppedSummary = dropping.summary();
+assert.strictEqual(droppedSummary.dropped, true);
+assert.deepStrictEqual([droppedSummary.min, droppedSummary.max], [1, 8]);
 
 assert.strictEqual(jobs.reserve('/tmp/Clase.mp4'), true, 'reserva el trabajo antes de iniciar FFmpeg');
 assert.strictEqual(jobs.isActive('/tmp/Clase.mp4'), true);

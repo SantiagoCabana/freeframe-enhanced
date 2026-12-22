@@ -60,11 +60,27 @@ const convertServiceDouble = {
   })
 };
 
+// La peticion de "no suspendas el equipo" es nativa de Windows: se sustituye
+// para poder comprobar que se pide y se retira en cualquier sistema.
+const awake = { held: 0, released: 0 };
+const windowsQosDouble = {
+  holdSystemAwake() {
+    awake.held += 1;
+    return { kill() { awake.released += 1; } };
+  },
+  releaseSystemAwake(handle) {
+    if (handle) handle.kill();
+  },
+  requestHighQos: () => false,
+  requestHighQosForSelf: () => false
+};
+
 const servicePath = require.resolve('../dist/main/features/convert/convert.service');
 const originalLoad = Module._load;
 Module._load = function patched(request, parent, isMain) {
   if (request === 'electron') return electronDouble;
   if (request === './convert.service') return convertServiceDouble;
+  if (request === './windows-qos') return windowsQosDouble;
   return originalLoad.call(this, request, parent, isMain);
 };
 require.cache[servicePath] = { id: servicePath, filename: servicePath, loaded: true, exports: convertServiceDouble };
@@ -212,9 +228,13 @@ const lastState = () => sent[sent.length - 1].payload.state;
   check('la primera retencion levanta el bloqueo', powerGuard.isBlocking() === true);
   check('se pide evitar la suspension, no apagar la pantalla',
     blocker.started.length === 1 && blocker.started[0].reason === 'prevent-app-suspension');
+  // En Modern Standby "necesito ejecutarme" no basta: hay que pedir aparte que
+  // el sistema siga activo o el portatil se duerme a mitad de la conversion.
+  check('ademas se pide que el equipo no entre en reposo', awake.held === 1);
 
   powerGuard.retain('upload:v1');
   check('una segunda retencion no abre otro bloqueo', blocker.started.length === 1);
+  check('ni una segunda peticion de equipo activo', awake.held === 1);
   check('ambas claves quedan registradas', powerGuard.heldKeys().length === 2);
   powerGuard.retain('upload:v1');
   check('repetir la misma clave no acumula', powerGuard.heldKeys().length === 2);
@@ -223,15 +243,17 @@ const lastState = () => sent[sent.length - 1].payload.state;
   check('con trabajo restante el bloqueo sigue en pie', powerGuard.isBlocking() === true && blocker.stopped.length === 0);
   powerGuard.release('upload:v1');
   check('al soltar la ultima se libera el sistema', powerGuard.isBlocking() === false && blocker.stopped.length === 1);
+  check('y se retira la peticion de equipo activo', awake.released === 1);
   powerGuard.release('inexistente');
   check('soltar algo no retenido no vuelve a liberar', blocker.stopped.length === 1);
 
   powerGuard.retain('convert:/b.mp4');
   powerGuard.retain('upload:v2');
   check('vuelve a bloquear cuando aparece trabajo nuevo', powerGuard.isBlocking() === true && blocker.started.length === 2);
+  check('y vuelve a pedir que el equipo no duerma', awake.held === 2);
   powerGuard.releaseAll();
   check('cerrar la aplicacion lo suelta todo', powerGuard.isBlocking() === false && powerGuard.heldKeys().length === 0);
-  check('y detiene el bloqueo del sistema', blocker.stopped.length === 2);
+  check('y detiene el bloqueo del sistema', blocker.stopped.length === 2 && awake.released === 2);
   powerGuard.releaseAll();
   check('soltar todo dos veces no falla', blocker.stopped.length === 2);
 
