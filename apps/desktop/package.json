@@ -13,7 +13,7 @@
     "test:logs": "npm run build && npm run test:logs:run",
     "test:logs:run": "node test/activity-log.test.js && node test/upload-report.test.js && node test/alert-config.test.js && node test/session.test.js && node test/incident-monitor.test.js && node test/update-check.test.js",
     "test:reconcile": "npm run build && npm run test:reconcile:run",
-    "test:reconcile:run": "node test/reconciler.test.js && node test/uploads-link.test.js",
+    "test:reconcile:run": "node test/reconciler.test.js && node test/uploads-link.test.js && node test/job-heartbeat.test.js",
     "test:db": "npm run build && ELECTRON_RUN_AS_NODE=1 electron test/uploads-link.test.js",
     "test:ui": "npm run build && npm run test:ui:run",
     "test:ui:run": "node test/sidebar-controls.test.js && node test/uploads-model.test.js && node test/folder-style.test.js && node test/video-identity.test.js && node test/publication-queue.test.js && node test/video-player.test.js && node test/ui-wiring.test.js && node test/ipc-contracts.test.js && node test/dependency-rules.test.js",

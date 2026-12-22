@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from .config import settings
-from .routers import auth, users, projects, upload, events, assets, me, comments, approvals, share, metadata, branding, instance_branding, notifications, admin, setup, folders, hls_proxy, hls_ingest, hls_ingest_thumbnail, hls_ingest_upload, desktop_optional, instance_settings
+from .routers import auth, users, projects, upload, events, assets, me, comments, approvals, share, metadata, branding, instance_branding, notifications, admin, setup, folders, hls_proxy, hls_ingest, hls_ingest_thumbnail, hls_ingest_upload, desktop_optional, desktop_jobs, instance_settings
 from .services.s3_service import run_startup_bucket_setup
 from .services.email_service import mail_is_configured
 from .middleware.global_rate_limit import GlobalRateLimitMiddleware
@@ -135,6 +135,7 @@ app.include_router(hls_ingest.router)
 app.include_router(hls_ingest_thumbnail.router)
 app.include_router(hls_ingest_upload.router)
 app.include_router(desktop_optional.router)
+app.include_router(desktop_jobs.router)
 app.include_router(instance_settings.router)
 app.include_router(instance_branding.router)
 

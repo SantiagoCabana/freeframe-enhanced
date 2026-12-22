@@ -42,6 +42,15 @@
     "selectAll": "Select all",
     "itemCount": "{count, plural, one {# item} other {# items}}",
     "libraryContents": "Library contents",
+    "desktopJobs": "In progress",
+    "desktopJobsHint": "Videos being converted or uploaded from the desktop app.",
+    "desktopJobsWaiting": "Waiting",
+    "desktopJobsConverting": "Converting",
+    "desktopJobsUploading": "Uploading",
+    "desktopJobsStalled": "Interrupted",
+    "desktopJobsStalledHint": "This computer stopped reporting. The app may have been closed.",
+    "desktopJobsBy": "by {name}",
+    "desktopJobsRemaining": "{time} left",
     "menu": "{name} menu", "select": "Select {name}", "deselect": "Deselect {name}", "download": "Download", "copyAssetUrl": "Copy Asset URL", "rename": "Rename", "delete": "Delete", "createShareLink": "Create Share Link"
   },
   "navigation": {

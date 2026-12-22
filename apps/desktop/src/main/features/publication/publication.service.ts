@@ -8,6 +8,7 @@ const conversionJobs = require('../../core/conversion-jobs');
 const freeframeService = require('../freeframe/freeframe.service');
 const { convertFile, isReadableSource, findUsableConversion } = require('../convert/convert.service');
 const uploadReport = require('./upload-report');
+const jobHeartbeat = require('./job-heartbeat');
 const { uploadVideo } = freeframeService;
 import type {
   ConversionJobSnapshot,
@@ -53,6 +54,10 @@ function update(id: string, changes: Parameters<typeof repo.update>[1], force = 
   if (stopped) return;
   repo.update(id, changes);
   broadcast(force);
+  // Un cambio de fase es lo que de verdad interesa al otro lado ("ya esta
+  // subiendo", "fallo"); el avance dentro de una fase espera al siguiente
+  // latido para no hacer una peticion por cada bloque de progreso.
+  if ((changes as { phase?: PublicationPhase })?.phase) jobHeartbeat.nudge();
 }
 
 function phaseFromConversion(phase: string): PublicationPhase {
@@ -313,6 +318,7 @@ function start(): void {
   stopped = false;
   shutdownPromise = null;
   if (!unsubscribeConversions) unsubscribeConversions = conversionJobs.subscribe(onConversions);
+  jobHeartbeat.start(snapshots);
   startQueue();
 }
 
@@ -357,6 +363,7 @@ async function shutdown(): Promise<void> {
     }
     unsubscribeConversions?.();
     unsubscribeConversions = null;
+    jobHeartbeat.stop();
     try { repo.prepareForShutdown(); } catch { /* La base puede no haber abierto. */ }
     conversionJobs.cancelAll();
     freeframeService.cancelAll();

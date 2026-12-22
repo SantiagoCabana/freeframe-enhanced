@@ -42,6 +42,15 @@
     "selectAll": "Seleccionar todo",
     "itemCount": "{count, plural, one {# elemento} other {# elementos}}",
     "libraryContents": "Contenido de la biblioteca",
+    "desktopJobs": "En proceso",
+    "desktopJobsHint": "Videos que se están convirtiendo o subiendo desde la aplicación de escritorio.",
+    "desktopJobsWaiting": "En espera",
+    "desktopJobsConverting": "Convirtiendo",
+    "desktopJobsUploading": "Subiendo",
+    "desktopJobsStalled": "Interrumpido",
+    "desktopJobsStalledHint": "El equipo dejó de informar. Puede que la aplicación se haya cerrado.",
+    "desktopJobsBy": "por {name}",
+    "desktopJobsRemaining": "faltan {time}",
     "menu": "Menú de {name}", "select": "Seleccionar {name}", "deselect": "Deseleccionar {name}", "download": "Descargar", "copyAssetUrl": "Copiar enlace interno", "rename": "Renombrar", "delete": "Eliminar", "createShareLink": "Crear enlace compartido"
   },
   "navigation": {

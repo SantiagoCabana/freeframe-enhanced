@@ -428,6 +428,16 @@ function publishVersion(assetId: string, versionId: string) {
 function listRecentVideos(skip = 0, limit = 20) {
   return authed(queryPath('/me/recent-videos', { skip, limit }));
 }
+/**
+ * Informa de la cola de publicacion para que el resto del proyecto la vea.
+ *
+ * Se manda la cola ENTERA, no los cambios: si un informe se pierde por un
+ * corte de red, el siguiente corrige la vista en vez de dejarla desfasada para
+ * siempre. Un trabajo que deja de aparecer es uno que salio de la cola.
+ */
+function reportDesktopJobs(jobs: unknown[]) {
+  return authed('/desktop-jobs', { method: 'PUT', body: { jobs } });
+}
 function updateAsset(assetId: string, changes: unknown) {
   return authed(`/assets/${assetId}`, { method: 'PATCH', body: changes });
 }
@@ -858,6 +868,7 @@ module.exports = {
   listVersions,
   publishVersion,
   listRecentVideos,
+  reportDesktopJobs,
   updateAsset,
   deleteAsset,
   moveAsset,
