@@ -52,6 +52,8 @@ const videoPlayer = fs.readFileSync(path.join(root, 'src/renderer/core/video-pla
 const activityLogService = fs.readFileSync(path.join(root, 'src/main/core/activity-log.ts'), 'utf8');
 const uploaderService = fs.readFileSync(path.join(root, 'src/main/features/freeframe/uploader.ts'), 'utf8');
 const ffmpegRunner = fs.readFileSync(path.join(root, 'src/main/core/ffmpeg/runner.ts'), 'utf8');
+const windowsQos = fs.readFileSync(path.join(root, 'src/main/core/windows-qos.ts'), 'utf8');
+const activityWatch = fs.readFileSync(path.join(root, 'src/main/app/activity-watch.ts'), 'utf8');
 // Los contratos estan repartidos por dominio en src/shared/contracts.
 // Se concatenan para comprobarlos completos sin atarse a un archivo.
 const contractsDir = path.join(root, 'src/shared/contracts');
@@ -280,6 +282,20 @@ assert(convertView.includes("PROFILE_KEY, 'turbo'")
   && convertView.includes("response.data === 'balanced' ? 'balanced' : 'turbo'")
   && convertView.includes('tarjeta de video (${backend.label})'),
   'Turbo es el default sin revertir la elección guardada, y la fila muestra el motor en uso');
+assert(resourceProfile.includes("const TURBO_RESET_KEY = 'conversion.resourceProfile.turboReset'")
+  && resourceProfile.includes('function applyTurboReset()')
+  && mainProcess.includes('applyTurboReset()')
+  && mainProcess.includes('Puedes volver a Equilibrado cuando quieras'),
+  'al estrenar la versión se vuelve a Turbo una sola vez y se avisa en el registro');
+assert(css.includes('.recent-strip::-webkit-scrollbar { display: none; }')
+  && /\.recent-strip \{[^}]*scrollbar-width: none/.test(css)
+  && /\.recent-strip \{[^}]*overflow-x: auto/.test(css),
+  'Recientes se desplaza con las flechas, la rueda y el teclado, sin barra bajo la fila');
+assert(css.includes('.recent-item { flex: 0 0 270px;')
+  && css.includes('.recent-item { flex-basis: 285px; }')
+  && css.includes('.recent-item { flex-basis: 290px; }')
+  && css.includes('.recent-item { flex-basis: 300px; }'),
+  'las tarjetas de Recientes miden lo mismo que las de proyecto y crecen igual que ellas');
 assert(router.includes("const ACTIVE_TAB_KEY = 'freeframe.activeTab'")
   && remoteView.includes('currentAsset: currentAsset ?')
   && remoteView.includes('pendingScrollTop')
@@ -766,6 +782,34 @@ assert(powerGuard.includes("powerSaveBlocker.start('prevent-app-suspension')")
   && freeframeService.includes('powerGuard.release(`upload:${videoId}`)')
   && mainProcess.includes('powerGuard.releaseAll()'),
   'mientras hay conversión o subida el sistema no se suspende, y al acabar se suelta');
+// En los portátiles modernos "necesito ejecutarme" ya no implica "no te
+// duermas": sin esta petición el equipo se suspendía a mitad de la conversión.
+assert(powerGuard.includes('holdSystemAwake()')
+  && powerGuard.includes('releaseSystemAwake(awakeHandle)')
+  && windowsQos.includes('ES_SYSTEM_REQUIRED')
+  && windowsQos.includes('SetThreadExecutionState'),
+  'mientras queda trabajo se pide además que el equipo no entre en reposo');
+// Windows reparte velocidad según lo que el usuario ve: minimizada, la
+// aplicación y sus hijos (FFmpeg) caen a los núcleos de eficiencia.
+assert(windowsQos.includes('SetProcessInformation')
+  && windowsQos.includes('PROCESS_POWER_THROTTLING')
+  && windowsQos.includes('state.StateMask = 0')
+  && mainProcess.includes('requestHighQosForSelf()')
+  && ffmpegRunner.includes('requestHighQos(child.pid)'),
+  'la aplicación y cada FFmpeg quedan fuera del modo de eficiencia de Windows');
+assert(!ffmpegRunner.includes('lowerWindowsPriority')
+  && !ffmpegRunner.includes('PriorityClass='),
+  'en Windows ya no se baja la prioridad: eso mandaba FFmpeg a los núcleos lentos');
+assert(activityWatch.includes("powerMonitor.on('suspend'")
+  && activityWatch.includes("window.on('minimize'")
+  && activityWatch.includes("powerMonitor.on('on-battery'")
+  && activityWatch.includes('if (!working()) return;')
+  && mainProcess.includes("require('./app/activity-watch').register(getWindow)"),
+  'minimizar, suspender o pasar a batería quedan en el historial, solo si hay trabajo');
+assert(convertService.includes('createSpeedTracker()')
+  && convertService.includes('speed.track(update.speed)')
+  && convertService.includes('speedContext(speed.summary())'),
+  'cada conversión deja su velocidad real en el historial y avisa si se desploma');
 assert(convertBatch.includes('BrowserWindow.getAllWindows()')
   && convertBatch.includes("'video:batch'")
   && convertBatch.includes('await convertFile(entry.file)'),

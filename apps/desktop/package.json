@@ -1,6 +1,6 @@
 {
   "name": "freeframe-desktop",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "Aplicación de escritorio de FreeFrame para gestionar y publicar videos",
   "main": "dist/main/main.js",
   "scripts": {
@@ -20,7 +20,7 @@
     "test:player-view": "npm run build && npm run test:player-view:run",
     "test:player-view:run": "electron test/player-view.electron.test.js --no-sandbox",
     "test:ffmpeg": "npm run build && npm run test:ffmpeg:run",
-    "test:ffmpeg:run": "node test/ffmpeg.test.js && node test/convert-batch.test.js",
+    "test:ffmpeg:run": "node test/ffmpeg.test.js && node test/convert-batch.test.js && node test/system-qos.test.js",
     "test:freeframe": "npm run build && npm run test:freeframe:run",
     "test:freeframe:run": "node test/freeframe-client.test.js && node test/download-playlist.test.js && node test/download-name.test.js && node test/download-service.test.js",
     "test": "npm run build && npm run test:logs:run && npm run test:ui:run && npm run test:reconcile:run && npm run test:ffmpeg:run && npm run test:freeframe:run && npm run test:player-view:run",

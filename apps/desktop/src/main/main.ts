@@ -103,15 +103,28 @@ app.whenReady().then(() => {
     if (interrupted > 0) console.log(`[db] ${interrupted} conversión(es) interrumpida(s) marcadas como fallidas`);
     const recoveredJobs = require('./features/publication/publication.ipc').recover();
     if (recoveredJobs > 0) console.log(`[db] ${recoveredJobs} publicación(es) detenidas al recuperar la cola durable`);
+    // Una sola vez por instalación: los equipos que arrastraban "equilibrado"
+    // convertían al 40 % del procesador aunque turbo ya sea el valor por
+    // defecto. Después de esto, elegir equilibrado vuelve a respetarse.
+    const turboReset = require('./features/convert/encoding/resource-profile').applyTurboReset();
+    if (turboReset.applied) {
+      activityLog.info('Conversión', 'Se activó el modo Turbo. Puedes volver a Equilibrado cuando quieras.');
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error('[db] no se pudo inicializar la biblioteca:', message);
     activityLog.error('SQLite', 'No se pudo iniciar la biblioteca.', message);
   }
 
+  // Windows baja la calidad de servicio de la aplicación en cuanto deja de
+  // verla, y los procesos hijos la heredan: con la ventana minimizada, FFmpeg
+  // arrancaba ya relegado a los núcleos de eficiencia. Esto la exime.
+  require('./core/windows-qos').requestHighQosForSelf();
+
   registerAll(getWindow);
   rendererHealth.registerHeartbeat();
   createWindow();
+  require('./app/activity-watch').register(getWindow);
   app.on('child-process-gone', (_event: unknown, details: import('electron').Details) => {
     if (!isQuitting) rendererHealth.logChildGone(details);
   });

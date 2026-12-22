@@ -875,8 +875,12 @@
 .recent-controls { display: flex; gap: 6px; }
 .recent-arrow { width: 34px; height: 34px; padding: 0; font-size: 1.4rem; }
 .recent-message { margin: 4px 0; color: var(--text-soft); font-size: .85rem; }
-.recent-strip { display: flex; gap: 14px; overflow-x: auto; padding: 4px 2px 10px; scroll-behavior: smooth; }
-.recent-item { flex: 0 0 220px; min-width: 0; }
+/* El desplazamiento queda a cargo de las flechas, la rueda y el teclado: la
+   barra horizontal sobraba debajo de la fila. */
+.recent-strip { display: flex; gap: 14px; overflow-x: auto; padding: 4px 2px 10px; scroll-behavior: smooth;
+  scrollbar-width: none; }
+.recent-strip::-webkit-scrollbar { display: none; }
+.recent-item { flex: 0 0 270px; min-width: 0; }
 .recent-card { width: 100%; min-width: 0; padding: 0 0 10px; overflow: hidden; text-align: left;
   border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: inherit; cursor: pointer;
   transition: transform .15s cubic-bezier(0.4, 0, 0.2, 1), border-color .15s cubic-bezier(0.4, 0, 0.2, 1); }
@@ -889,6 +893,20 @@
 .recent-name { font-weight: 600; }
 .recent-meta { color: var(--text-soft); font-size: .78rem; }
 .browser-grid.is-list > .recent-section, .browser-grid.is-list > .recent-projects-heading { flex: 0 0 auto; }
+
+/* Las tarjetas crecen con la ventana igual que las de proyecto. */
+@media (min-width: 1500px) and (min-height: 850px) {
+  .recent-strip { gap: 22px; }
+}
+@media (min-width: 1500px) and (min-height: 850px) and (max-width: 1799px) {
+  .recent-item { flex-basis: 285px; }
+}
+@media (min-width: 1800px) and (min-height: 850px) {
+  .recent-item { flex-basis: 290px; }
+}
+@media (min-width: 2300px) and (min-height: 1000px) {
+  .recent-item { flex-basis: 300px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .recent-strip { scroll-behavior: auto; }
   .recent-card { transition: none; }

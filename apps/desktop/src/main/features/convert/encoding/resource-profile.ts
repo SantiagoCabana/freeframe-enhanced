@@ -16,6 +16,7 @@ export interface ResourcePlan {
 }
 
 const PREFERENCE_KEY = 'conversion.resourceProfile';
+const TURBO_RESET_KEY = 'conversion.resourceProfile.turboReset';
 const BALANCED_SHARE = 0.40;
 
 // Con tarjeta de video el cuello de botella no es codificar sino alimentarla:
@@ -40,6 +41,31 @@ function currentProfile(): ConversionProfile {
     return normalizeProfile(preferencesRepo.get(PREFERENCE_KEY, 'turbo'));
   } catch {
     return 'turbo';
+  }
+}
+
+/**
+ * Devuelve a turbo UNA sola vez, al estrenar esta version.
+ *
+ * Los equipos que ya venian con equilibrado guardado seguian convirtiendo al
+ * 40 % aunque el default sea turbo, y de ahi venian los reportes de lentitud.
+ * La marca garantiza que quien elija equilibrado despues conserve su eleccion:
+ * esto no vuelve a ejecutarse nunca mas en esa instalacion.
+ *
+ * Nunca lanza: un fallo aca no puede impedir que la app abra.
+ */
+function applyTurboReset(): { applied: boolean; previous: ConversionProfile | null } {
+  try {
+    if (preferencesRepo.get(TURBO_RESET_KEY, false) === true) {
+      return { applied: false, previous: null };
+    }
+    const stored = preferencesRepo.get(PREFERENCE_KEY, null);
+    const previous = stored === null || stored === undefined ? null : normalizeProfile(stored);
+    if (previous !== 'turbo') preferencesRepo.set(PREFERENCE_KEY, 'turbo');
+    preferencesRepo.set(TURBO_RESET_KEY, true);
+    return { applied: previous !== null && previous !== 'turbo', previous };
+  } catch {
+    return { applied: false, previous: null };
   }
 }
 
@@ -133,6 +159,8 @@ function planForConversion(encoderCount: number, accelerated = false): ResourceP
 
 module.exports = {
   PREFERENCE_KEY,
+  TURBO_RESET_KEY,
+  applyTurboReset,
   BALANCED_SHARE,
   TURBO_GPU_SHARE,
   normalizeProfile,
