@@ -432,6 +432,7 @@ def test_gc_covers_all_inbound_fks_to_purged_tables():
         ("project_brandings", "project_id"), ("watermark_settings", "project_id"),
         ("metadata_fields", "project_id"), ("collections", "project_id"),
         ("project_members", "project_id"), ("activity_logs", "project_id"),
+        ("desktop_jobs", "project_id"),
         # -> folders.id
         ("assets", "folder_id"), ("share_links", "folder_id"), ("share_link_items", "folder_id"),
         ("asset_shares", "folder_id"), ("folders", "parent_id"),
@@ -439,9 +440,11 @@ def test_gc_covers_all_inbound_fks_to_purged_tables():
         ("asset_versions", "asset_id"), ("comments", "asset_id"), ("share_links", "asset_id"),
         ("share_link_items", "asset_id"), ("asset_shares", "asset_id"), ("asset_metadata", "asset_id"),
         ("activity_logs", "asset_id"), ("notifications", "asset_id"), ("approvals", "asset_id"),
+        ("desktop_jobs", "asset_id"),
         # -> asset_versions.id
         ("media_files", "version_id"), ("carousel_items", "version_id"),
         ("comments", "version_id"), ("approvals", "version_id"), ("assets", "published_version_id"),
+        ("desktop_jobs", "version_id"),
         # -> media_files.id
         ("carousel_items", "media_file_id"),
         # -> comments.id

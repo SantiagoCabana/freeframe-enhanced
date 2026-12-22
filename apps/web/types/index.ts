@@ -583,3 +583,28 @@ export interface AuthTokens {
   refresh_token: string;
   token_type: string;
 }
+
+/**
+ * Un vídeo que alguien está convirtiendo o subiendo desde la app de escritorio.
+ *
+ * `is_stalled` lo decide el servidor: el equipo informa cada 15 s y, si deja de
+ * hacerlo, el proceso se quedó a medias (se cerró la app, se apagó el equipo)
+ * aunque la última fase conocida siga siendo "subiendo".
+ */
+export interface DesktopJob {
+  id: string;
+  client_job_id: string;
+  project_id: string;
+  user_id: string;
+  user_name: string | null;
+  label: string;
+  phase: 'waiting' | 'converting' | 'uploading' | 'done' | 'failed' | 'cancelled';
+  percent: number | null;
+  eta_sec: number | null;
+  asset_id: string | null;
+  version_id: string | null;
+  error: string | null;
+  is_stalled: boolean;
+  created_at: string;
+  updated_at: string;
+}

@@ -125,6 +125,17 @@ function hasSession(): boolean {
 }
 
 /**
+ * Informa a FreeFrame de la cola de publicacion de este equipo.
+ *
+ * Es el unico camino por el que la feature de publicacion habla con la API, y
+ * va sin `guard`: un informe que falla no es un incidente que haya que mostrar
+ * ni registrar, solo un latido perdido que el siguiente corrige.
+ */
+function reportJobs(jobs: unknown[]) {
+  return api.reportDesktopJobs(jobs);
+}
+
+/**
  * Reparacion del vinculo entre los videos locales y los que ya estan en
  * FreeFrame. Se expone aqui para que otras features la pidan sin alcanzar el
  * reconciliador por dentro.
@@ -369,6 +380,7 @@ module.exports = {
   serviceError,
   publicSession,
   hasSession,
+  reportJobs,
   reconcile,
   status,
   login,

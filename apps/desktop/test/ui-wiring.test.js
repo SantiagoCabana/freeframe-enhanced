@@ -34,6 +34,8 @@ const downloadService = fs.readFileSync(path.join(root, 'src/main/features/freef
 const themeView = fs.readFileSync(path.join(root, 'src/renderer/app/theme.ts'), 'utf8');
 const publicationService = fs.readFileSync(path.join(root, 'src/main/features/publication/publication.service.ts'), 'utf8');
 const publicationRepo = fs.readFileSync(path.join(root, 'src/main/core/db/publication-jobs.repo.ts'), 'utf8');
+const jobHeartbeat = fs.readFileSync(path.join(root, 'src/main/features/publication/job-heartbeat.ts'), 'utf8');
+const freeframeApi = fs.readFileSync(path.join(root, 'src/main/features/freeframe/api.ts'), 'utf8');
 const dropdowns = fs.readFileSync(path.join(root, 'src/renderer/core/dropdowns.ts'), 'utf8');
 const floatingMenu = fs.readFileSync(path.join(root, 'src/renderer/core/floating-menu.ts'), 'utf8');
 const folderStyleDialog = fs.readFileSync(path.join(root, 'src/renderer/features/freeframe/folder-style-dialog.ts'), 'utf8');
@@ -162,6 +164,23 @@ assert(publicationService.includes('function retry(')
   && publicationService.includes('freeframeService.active.has(job.videoId)')
   && !publicationService.includes('videoId: null,'),
   'reintentar solo actúa sobre un error sin subida viva y conserva el video ya convertido');
+// Convertir y subir ocurre en el equipo del usuario y dura horas: sin este
+// informe, el resto del proyecto no distingue un vídeo en camino de uno que
+// nadie empezó.
+assert(publicationService.includes('jobHeartbeat.start(snapshots)')
+  && publicationService.includes('jobHeartbeat.stop()')
+  && publicationService.includes('jobHeartbeat.nudge()')
+  && jobHeartbeat.includes('freeframeService.reportJobs(report)')
+  && freeframeService.includes('api.reportDesktopJobs(jobs)')
+  && freeframeApi.includes("authed('/desktop-jobs', { method: 'PUT'"),
+  'la cola de publicación se informa a FreeFrame para que el equipo la vea');
+assert(jobHeartbeat.includes('const BEAT_MS = 15000')
+  && jobHeartbeat.includes("queued: 'waiting'")
+  && jobHeartbeat.includes("paused: 'waiting'")
+  && jobHeartbeat.includes('freeframeService.hasSession()')
+  && jobHeartbeat.includes('timer.unref?.()'),
+  'el latido traduce la cola, calla sin sesión y no retiene la aplicación al cerrar');
+
 assert(publicationRepo.includes('version_id=@versionId')
   && publicationRepo.includes('changes.versionId === undefined')
   && publicationService.includes('resumeVersionId: job.versionId ?? null')

@@ -21,6 +21,7 @@ from ..models.branding import ProjectBranding, WatermarkSettings
 from ..models.instance_branding import InstanceBranding
 from ..models.user import User
 from ..models.activity import Mention, ActivityLog, Notification
+from ..models.desktop_job import DesktopJob
 from ..services.owned_keys import is_project_logo_key
 from ..services.s3_service import (
     list_stale_multipart_uploads, abort_multipart_upload, delete_object, delete_prefix, list_keys,
@@ -131,6 +132,9 @@ def _purge_version(db, version_id, counts: PurgeCounts) -> None:
     db.query(Approval).filter(Approval.version_id == version_id).delete(synchronize_session=False)
     db.query(Asset).filter(Asset.published_version_id == version_id).update(
         {Asset.published_version_id: None}, synchronize_session=False)
+    # A desktop machine's progress report for a version that no longer exists
+    # has nothing left to describe.
+    db.query(DesktopJob).filter(DesktopJob.version_id == version_id).delete(synchronize_session=False)
     db.query(AssetVersion).filter(AssetVersion.id == version_id).delete(synchronize_session=False)
     counts.versions += 1
     db.flush()
@@ -169,6 +173,7 @@ def _purge_asset(db, asset_id, counts: PurgeCounts) -> None:
     db.query(AssetShare).filter(AssetShare.asset_id == asset_id).delete(synchronize_session=False)
     db.query(ActivityLog).filter(ActivityLog.asset_id == asset_id).delete(synchronize_session=False)
     db.query(Notification).filter(Notification.asset_id == asset_id).delete(synchronize_session=False)
+    db.query(DesktopJob).filter(DesktopJob.asset_id == asset_id).delete(synchronize_session=False)
     db.query(Asset).filter(Asset.id == asset_id).delete(synchronize_session=False)
     counts.assets += 1
     db.flush()
@@ -235,6 +240,7 @@ def _purge_project(db, project_id, counts: PurgeCounts) -> None:
     db.query(WatermarkSettings).filter(WatermarkSettings.project_id == project_id).delete(synchronize_session=False)
     db.query(ProjectMember).filter(ProjectMember.project_id == project_id).delete(synchronize_session=False)
     db.query(ActivityLog).filter(ActivityLog.project_id == project_id).delete(synchronize_session=False)
+    db.query(DesktopJob).filter(DesktopJob.project_id == project_id).delete(synchronize_session=False)
     if p.poster_s3_key:
         _safe(delete_object, p.poster_s3_key)
         counts.s3_deletes += 1
