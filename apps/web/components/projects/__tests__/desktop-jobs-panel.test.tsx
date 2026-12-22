@@ -17,7 +17,6 @@ vi.mock('@/hooks/use-desktop-jobs', () => ({
 function makeJob(overrides: Partial<DesktopJob> = {}): DesktopJob {
   return {
     id: 'j1',
-    client_job_id: 'c1',
     project_id: 'p1',
     user_id: 'u1',
     user_name: 'Ana',
