@@ -130,36 +130,30 @@
 
             <!-- Pantalla de acceso: es lo primero que se ve sin sesión. -->
             <div class="login-screen" id="ff-login-screen" hidden>
-                <div class="login-screen-main">
-                    <div class="login-screen-brand">
-                        <span class="login-screen-mark" aria-hidden="true">
-                            <img src="assets/freeframe-icon.svg" alt="">
-                        </span>
-                        <span>FreeFrame</span>
+                <form class="login-form" id="ff-login-form" aria-labelledby="ff-login-title">
+                    <svg class="login-laptop" viewBox="0 0 160 104" aria-hidden="true" focusable="false">
+                        <rect class="login-laptop-lid" x="22" y="4" width="116" height="78" rx="8"/>
+                        <rect class="login-laptop-screen" x="29" y="11" width="102" height="64" rx="4"/>
+                        <image href="assets/freeframe-icon.svg" x="66" y="25" width="28" height="36"/>
+                        <path class="login-laptop-base" d="M6 86h148a2 2 0 0 1 2 2v2a10 10 0 0 1-10 10H14A10 10 0 0 1 4 90v-2a2 2 0 0 1 2-2z"/>
+                        <rect class="login-laptop-notch" x="66" y="86" width="28" height="4" rx="2"/>
+                    </svg>
+                    <div class="login-form-heading">
+                        <h1 id="ff-login-title">Inicia sesión</h1>
+                        <p>Ingresa con el correo de tu cuenta de FreeFrame.</p>
                     </div>
-                    <div class="login-screen-body">
-                        <form class="login-form" id="ff-login-form" aria-labelledby="ff-login-title">
-                            <div class="login-form-heading">
-                                <h1 id="ff-login-title">Inicia sesión</h1>
-                                <p>Ingresa con el correo de tu cuenta de FreeFrame.</p>
-                            </div>
-                            <label class="field">
-                                <span>Correo</span>
-                                <input type="email" id="ff-email" autocomplete="username"
-                                       placeholder="nombre@empresa.com" required>
-                            </label>
-                            <label class="field">
-                                <span>Contraseña</span>
-                                <input type="password" id="ff-password" autocomplete="current-password" required>
-                            </label>
-                            <p class="form-error" id="ff-login-error" role="alert" hidden></p>
-                            <button type="submit" id="ff-login-btn">Iniciar sesión</button>
-                        </form>
-                    </div>
-                </div>
-                <div class="login-screen-art" aria-hidden="true">
-                    <img src="assets/freeframe-icon.svg" alt="">
-                </div>
+                    <label class="field">
+                        <span>Correo</span>
+                        <input type="email" id="ff-email" autocomplete="username"
+                               placeholder="nombre@empresa.com" required>
+                    </label>
+                    <label class="field">
+                        <span>Contraseña</span>
+                        <input type="password" id="ff-password" autocomplete="current-password" required>
+                    </label>
+                    <p class="form-error" id="ff-login-error" role="alert" hidden></p>
+                    <button type="submit" id="ff-login-btn">Iniciar sesión</button>
+                </form>
             </div>
 
             <!-- Explorador: barra lateral fija con los proyectos y, a la derecha,

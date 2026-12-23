@@ -28,6 +28,17 @@ from ..models.user import User, UserStatus
 from ..models.instance_branding import InstanceBranding
 from ..middleware.auth import get_current_user
 from ..middleware.rate_limit import rate_limit
+from ..services import workspace
+
+
+def _grant_admin_access(db: Session, user: User) -> None:
+    """An admin signing in owns every project, including ones created since
+    their last visit. Best effort: a failure here must not block the sign-in."""
+    try:
+        if workspace.grant_admin(db, user):
+            db.commit()
+    except Exception:
+        db.rollback()
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -130,6 +141,7 @@ def verify_magic_code(body: VerifyMagicCodeRequest, db: Session = Depends(get_db
         user.status = UserStatus.active
     
     db.commit()
+    _grant_admin_access(db, user)
     
     # Check if user needs to set password
     needs_password = user.password_hash is None
@@ -203,6 +215,7 @@ def accept_invite(body: AcceptInviteRequest, db: Session = Depends(get_db)):
     user.invite_token = None
     user.invite_token_expires_at = None
     db.commit()
+    _grant_admin_access(db, user)
     
     return TokenResponse(
         access_token=create_access_token(str(user.id), token_version=user.token_version),
@@ -222,6 +235,7 @@ def login(body: LoginRequest, db: Session = Depends(get_db)):
         or user.status == UserStatus.deactivated
     ):
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    _grant_admin_access(db, user)
     return TokenResponse(
         access_token=create_access_token(str(user.id), token_version=user.token_version),
         refresh_token=create_refresh_token(str(user.id), token_version=user.token_version),
@@ -239,6 +253,7 @@ def refresh_token(body: RefreshRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="User not found")
     if payload.get("ver", 1) != user.token_version:
         raise HTTPException(status_code=401, detail="Session expired, please log in again")
+    _grant_admin_access(db, user)
     return TokenResponse(
         access_token=create_access_token(str(user.id), token_version=user.token_version),
         refresh_token=create_refresh_token(str(user.id), token_version=user.token_version),

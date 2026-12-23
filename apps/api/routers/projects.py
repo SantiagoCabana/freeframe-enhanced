@@ -13,6 +13,7 @@ from ..tasks.email_tasks import send_project_added_email
 from ..tasks.celery_app import send_task_safe
 from ..services.s3_service import put_object, generate_presigned_get_url, delete_object
 from ..services.storage import project_storage_used_bytes, project_storage_used_bytes_map
+from ..services import workspace
 from ..config import settings
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -27,6 +28,16 @@ def _resolve_poster_url(project: Project) -> str | None:
     if project.poster_s3_key:
         return generate_presigned_get_url(project.poster_s3_key)
     return None
+
+def _refuse_admin_target(db: Session, user_id: uuid.UUID) -> None:
+    """An admin owns every project by being an admin, not by being added: a
+    changed or removed membership would come straight back on their next sign-in."""
+    target = db.query(User.is_superadmin).filter(User.id == user_id, User.deleted_at.is_(None)).scalar()
+    if target:
+        raise HTTPException(
+            status_code=400,
+            detail="Admins have full access to every project; remove the admin role to change it",
+        )
 
 def _require_project_owner(db: Session, project_id: uuid.UUID, user: User) -> ProjectMember:
     member = db.query(ProjectMember).filter(
@@ -50,6 +61,8 @@ def create_project(body: ProjectCreate, db: Session = Depends(get_db), current_u
     db.flush()
     member = ProjectMember(project_id=project.id, user_id=current_user.id, role=ProjectRole.owner)
     db.add(member)
+    db.flush()
+    workspace.grant_project(db, project)
     db.commit()
     db.refresh(project)
     return project
@@ -190,6 +203,8 @@ def add_project_member(project_id: uuid.UUID, body: AddProjectMemberRequest, db:
         # the member list's joined date and inviter go.
         existing.deleted_at = None
         existing.role = body.role
+        existing.admin_grant = False
+        existing.role_before_admin = None
         existing.invited_by = current_user.id
         existing.invited_at = func.now()
         db.commit()
@@ -223,6 +238,7 @@ def update_project_member(project_id: uuid.UUID, user_id: uuid.UUID, body: Updat
     member = db.query(ProjectMember).filter(ProjectMember.project_id == project_id, ProjectMember.user_id == user_id, ProjectMember.deleted_at.is_(None)).first()
     if not member:
         raise HTTPException(status_code=404, detail="Member not found")
+    _refuse_admin_target(db, user_id)
     member.role = body.role
     db.commit()
     db.refresh(member)
@@ -235,6 +251,7 @@ def remove_project_member(project_id: uuid.UUID, user_id: uuid.UUID, db: Session
     member = db.query(ProjectMember).filter(ProjectMember.project_id == project_id, ProjectMember.user_id == user_id, ProjectMember.deleted_at.is_(None)).first()
     if not member:
         raise HTTPException(status_code=404, detail="Member not found")
+    _refuse_admin_target(db, user_id)
     member.deleted_at = datetime.now(timezone.utc)
     db.commit()
 

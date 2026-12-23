@@ -55,54 +55,30 @@ body.is-signed-out .app-shell-actions {
   grid-column: 3;
 }
 
+/* Una sola columna centrada: el formulario y, encima, la laptop con el logo. */
 .login-screen {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
-.login-screen-main {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-height: 0;
-  padding: 32px 40px;
-  overflow-y: auto;
-}
-
-.login-screen-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 700;
-  font-size: 1rem;
-  color: var(--text);
-}
-
-.login-screen-mark {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--primary);
-}
-
-.login-screen-mark img { width: auto; height: 18px; }
-
-.login-screen-body {
   display: flex;
   flex: 1;
   align-items: center;
   justify-content: center;
+  min-height: 0;
+  padding: 32px 24px;
+  overflow-y: auto;
 }
 
-.login-screen-body .login-form { max-width: 340px; }
+.login-screen .login-form { width: 100%; max-width: 340px; }
+
+.login-laptop {
+  display: block;
+  width: 150px;
+  height: auto;
+  margin: 0 auto 4px;
+}
+
+.login-laptop-lid { fill: var(--surface-3); stroke: var(--border); stroke-width: 1.5; }
+.login-laptop-screen { fill: var(--primary); }
+.login-laptop-base { fill: var(--surface-3); stroke: var(--border); stroke-width: 1.5; }
+.login-laptop-notch { fill: var(--border); }
 
 .login-form-heading { display: flex; flex-direction: column; gap: 6px; text-align: center; }
 .login-form-heading h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.03em; color: var(--text); }
@@ -111,32 +87,6 @@ body.is-signed-out .app-shell-actions {
 .login-form .field { gap: 8px; font-size: 0.85rem; color: var(--text); }
 .login-form .field input { padding: 11px 12px; }
 .login-form button[type="submit"] { min-height: 44px; font-weight: 700; }
-
-/* Panel decorativo: degradado de la marca con el logo, sin texto. */
-.login-screen-art {
-  position: relative;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  background:
-    radial-gradient(circle at 25% 20%, rgba(255, 255, 255, 0.28), transparent 45%),
-    radial-gradient(circle at 80% 85%, rgba(10, 40, 60, 0.35), transparent 55%),
-    linear-gradient(140deg, #00adef 0%, #0077b6 55%, #0b3c5d 100%);
-}
-
-.login-screen-art img {
-  width: min(42%, 220px);
-  height: auto;
-  filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.28));
-}
-
-:root[data-theme="dark"] .login-screen-art { filter: brightness(0.82) saturate(0.9); }
-
-@media (max-width: 860px) {
-  .login-screen { grid-template-columns: minmax(0, 1fr); }
-  .login-screen-art { display: none; }
-  .login-screen-main { padding: 24px; }
-}
 
 .field {
   display: flex;

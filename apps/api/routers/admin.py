@@ -17,6 +17,7 @@ from ..tasks.celery_app import send_task_safe
 from ..tasks.cleanup_tasks import cleanup_soft_deleted
 from ..tasks.storage_tasks import backfill_media_derived_size
 from ..services import admin_panel
+from ..services import workspace
 from ..schemas.admin import (
     BackfillStartResponse,
     PurgeStartResponse,
@@ -141,6 +142,10 @@ def update_user_role(
         raise HTTPException(status_code=404, detail="User not found")
 
     user.is_superadmin = body.is_admin
+    if body.is_admin:
+        workspace.grant_admin(db, user)
+    else:
+        workspace.revoke_admin(db, user)
     db.commit()
     db.refresh(user)
     return user

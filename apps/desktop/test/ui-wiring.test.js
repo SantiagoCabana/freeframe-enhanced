@@ -540,9 +540,11 @@ assert(publicationService.includes('void freeframeService.discardVersion(job.ver
 {
   const accountView = fs.readFileSync(path.join(root, 'src/renderer/features/freeframe/library/account.ts'), 'utf8');
   const lifecycleView = fs.readFileSync(path.join(root, 'src/renderer/features/freeframe/library/lifecycle.ts'), 'utf8');
-  assert(html.includes('id="ff-login-screen"') && html.includes('class="login-screen-art"')
+  assert(html.includes('id="ff-login-screen"') && html.includes('class="login-laptop"')
     && !html.includes('ff-login-modal') && !html.includes('ff-server-url') && !html.includes('ff-login-close'),
     'el acceso es una pantalla propia, sin modal ni campo de servidor');
+  assert(!html.includes('login-screen-art') && !html.includes('login-screen-brand'),
+    'el acceso es solo el formulario: sin panel lateral ni logo repetido');
   assert(!/google|github|olvidaste|regístrate|registrarse/i.test(html.slice(html.indexOf('ff-login-screen'), html.indexOf('remote-workspace'))),
     'la pantalla de acceso solo pide correo y contraseña');
   assert(accountView.includes("document.body.classList.toggle('is-signed-out', show)")
