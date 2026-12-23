@@ -69,6 +69,10 @@ class DesktopJob(Base):
     phase: Mapped[DesktopJobPhase] = mapped_column(Enum(DesktopJobPhase), nullable=False)
     percent: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     eta_sec: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Where the video lands, so the web can say "Project › Folder".
+    folder_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("folders.id", ondelete="SET NULL"), nullable=True
+    )
     # Filled in once the upload reserves them, so the finished video can be
     # reached from the row that announced it.
     asset_id: Mapped[Optional[uuid.UUID]] = mapped_column(

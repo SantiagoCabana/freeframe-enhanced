@@ -31,7 +31,7 @@ vi.mock('@/lib/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api')>()),
   api: { post: vi.fn(), get: vi.fn(), patch: vi.fn() },
 }))
-vi.mock('swr', () => ({ mutate: vi.fn() }))
+vi.mock('swr', () => ({ default: () => ({ data: undefined }), mutate: vi.fn() }))
 
 import { api, ApiError } from '@/lib/api'
 import { UploadsPanel } from '../uploads-panel'
@@ -52,12 +52,16 @@ const rowNamed = (name: string) => {
 }
 
 /** Opens the panel on a tab. It opens on Active, as it does for the user. */
-function openPanel(tab: 'Active' | 'All' | 'Failed' = 'Active') {
+function openPanel(tab: 'Active' | 'Complete' | 'Failed' = 'Active') {
   useUploadStore.setState({ panelOpen: true, historyLoaded: true, historyHasMore: false })
   const view = render(<UploadsPanel />)
   if (tab !== 'Active') fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${tab}`) }))
   return view
 }
+
+/** Switches the open panel to another tab. */
+const showTab = (tab: 'Active' | 'Complete' | 'Failed') =>
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${tab}`) }))
 
 /** The date headings of the open panel, top to bottom. */
 const headings = () => screen.queryAllByTestId('upload-group').map((h) => h.textContent)
@@ -149,7 +153,7 @@ describe('what a queued row says', () => {
 
   it.each(waiting)('$name reads "$text" and carries data-status and data-detail', ({ patch, status, text, detail }) => {
     useUploadStore.setState({ files: [row({ id: 'x', versionId: 'v', ...patch })] })
-    openPanel('All')
+    openPanel('Active')
 
     const r = screen.getByTestId('upload-row')
     expect(r).toHaveAttribute('data-status', status)
@@ -173,11 +177,13 @@ describe('what a queued row says', () => {
         row({ id: 'c', assetName: 'c', status: 'complete', versionId: 'v6' }),
       ],
     })
-    openPanel('All')
+    openPanel()
 
-    const kinds = Object.fromEntries(
-      panelRows().map((r) => [nameOf(r), `${r.getAttribute('data-status')}/${r.getAttribute('data-detail')}`]),
-    )
+    const kinds: Record<string, string> = {}
+    for (const tab of ['Active', 'Complete', 'Failed']) {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${tab}`) }))
+      for (const r of panelRows()) kinds[nameOf(r)] = `${r.getAttribute('data-status')}/${r.getAttribute('data-detail')}`
+    }
     expect(kinds).toEqual({
       u: 'uploading/uploading',
       f: 'uploading/finalizing',
@@ -222,7 +228,7 @@ describe('when a finished row says it finished', () => {
     useUploadStore.setState({
       files: [row({ id: 'c', assetName: 'c', status: 'complete', createdAt: Date.now() - 25 * 60_000, completedAt: Date.now() })],
     })
-    openPanel('All')
+    openPanel('Complete')
 
     expect(within(rowNamed('c')).getByText('just now')).toBeInTheDocument()
   })
@@ -234,7 +240,7 @@ describe('when a finished row says it finished', () => {
         createdAt: Date.now() - 3 * 24 * 60 * 60_000, completedAt: Date.now(),
       })],
     })
-    openPanel('All')
+    openPanel('Complete')
 
     expect(headings()).toEqual(['Today'])
     expect(within(rowNamed('r')).getByText('just now')).toBeInTheDocument()
@@ -244,7 +250,7 @@ describe('when a finished row says it finished', () => {
     useUploadStore.setState({
       files: [row({ id: 'o', assetName: 'o', status: 'complete', createdAt: Date.now() - 25 * 60_000 })],
     })
-    openPanel('All')
+    openPanel('Complete')
 
     expect(within(rowNamed('o')).getByText('25 minutes ago')).toBeInTheDocument()
   })
@@ -281,7 +287,7 @@ describe('the order of the rows', () => {
     // a is starting, b waits: the resume goes behind a and ahead of b in the
     // queue, and is a drop of its own, so it lists first.
     act(() => useUploadStore.getState().resumeUpload('r', fileOf('clip.mp4', 50 * MB)))
-    openPanel('All')
+    openPanel('Failed')
 
     expect(names()).toEqual(['r'])
     expect(api.post).not.toHaveBeenCalled()
@@ -300,7 +306,7 @@ describe('the order of the rows', () => {
 
     drop([fileOf('a.mov'), fileOf('b.mov')])
     await settle()
-    openPanel('All')
+    openPanel('Failed')
 
     expect(names()).toEqual(['old'])
     // What is written for the next load carries no sequence number either.
@@ -315,9 +321,10 @@ describe('the order of the rows', () => {
         row({ id: 'q', assetName: 'q', status: 'queued', createdAt: 500, dropSeq: 1, queueSeq: 1 }),
       ],
     })
-    openPanel('All')
-
-    expect(names()).toEqual(['q', 'h2', 'h1'])
+    openPanel()
+    expect(names()).toEqual(['q'])
+    showTab('Complete')
+    expect(names()).toEqual(['h2', 'h1'])
   })
 })
 
@@ -342,15 +349,16 @@ describe('the date headings follow the order of the list', () => {
     drop([fileOf('a.mov'), fileOf('b.mov')])
     await settle()
     act(() => useUploadStore.getState().resumeUpload('r', fileOf('clip.mp4', 50 * MB)))
-    openPanel('All')
+    openPanel('Failed')
 
-    expect(names()).toEqual(['r', 'h'])
-    // One Today heading above everything that was queued or started this load,
-    // and the older day below it: never the old date above the newest drop.
+    expect(names()).toEqual(['r'])
+    // The resume keeps the day of its row, never a newer date above it.
     expect(headings()).toEqual([oldLabel(old)])
     // And each row sits under the heading of its own group.
     const groups = screen.getAllByTestId('upload-group').map((h) => h.parentElement!.parentElement!)
-    expect(within(groups[0]).getAllByTestId('upload-row').map(nameOf)).toEqual(['r', 'h'])
+    expect(within(groups[0]).getAllByTestId('upload-row').map(nameOf)).toEqual(['r'])
+    showTab('Complete')
+    expect(names()).toEqual(['h'])
   })
 
   it('rows that are not part of the queue keep their own days, newest first', () => {
@@ -363,9 +371,11 @@ describe('the date headings follow the order of the list', () => {
         row({ id: 'q', assetName: 'q', status: 'queued', createdAt: now, dropSeq: 1, queueSeq: 1 }),
       ],
     })
-    openPanel('All')
-
-    expect(names()).toEqual(['q', 'today', 'yesterday', 'old'])
+    openPanel()
+    expect(names()).toEqual(['q'])
+    expect(headings()).toEqual(['Today'])
+    showTab('Complete')
+    expect(names()).toEqual(['today', 'yesterday', 'old'])
     expect(headings()).toEqual(['Today', 'Yesterday', oldLabel(now - 5 * DAY)])
   })
 })
@@ -408,7 +418,7 @@ describe('Cancel all queued', () => {
         row({ id: 'r', assetName: 'r', status: 'starting', resuming: true, versionId: 'v3' }),
       ],
     })
-    openPanel('All')
+    openPanel('Active')
     expect(cancelAllQueued()).toBeNull()
 
     act(() => {
@@ -498,7 +508,7 @@ describe('Resume', () => {
     const answers: Array<(v: unknown) => void> = []
     vi.mocked(api.get).mockImplementation(() => new Promise((res) => answers.push(res)) as never)
     useUploadStore.setState({ files: [interrupted()] })
-    openPanel('All')
+    openPanel('Failed')
 
     act(() => useUploadStore.getState().resumeUpload('r', fileOf('clip.mp4', 50 * MB)))
     await settle()
@@ -548,7 +558,7 @@ describe('the actions of a row', () => {
     useUploadStore.setState({
       files: [row({ id: 'x', assetName: 'x', status: 'failed', failedBeforeStart: true, error: 'No' })],
     })
-    openPanel('All')
+    openPanel('Failed')
 
     // Hidden until the row is hovered, which a keyboard user never does: the
     // buttons are tab stops, and one that is focused must not stay invisible.
@@ -568,10 +578,11 @@ describe('the row actions to a screen reader', () => {
       row({ id: 'a', assetName: 'a', fileName: 'a.jpg', status: 'queued' }),
       row({ id: 'r', assetName: 'r', fileName: 'clip.mp4', status: 'interrupted', versionId: 'rv', assetId: 'ra' }),
     ] })
-    openPanel('All')
+    openPanel()
 
-    expect(retryButton(rowNamed('big'))).toBeNull()
     expect(within(rowNamed('a')).getByRole('button', { name: 'Cancel upload of a.jpg' })).toBeInTheDocument()
+    showTab('Failed')
+    expect(retryButton(rowNamed('big'))).toBeNull()
     expect(resumeButton()).toBeNull()
   })
 })
@@ -589,7 +600,7 @@ describe('a row that failed before it started', () => {
 
   it('a refused row offers Retry and Dismiss; an unreadable one only Dismiss', async () => {
     const { id, server } = await refusedRow()
-    openPanel('All')
+    openPanel('Failed')
 
     const refused = rowNamed('big')
     expect(within(refused).getByText('This file is too large.')).toBeInTheDocument()
@@ -624,7 +635,7 @@ describe('a row that failed before it started', () => {
     expect(saved.find((f) => f.id === id)).toMatchObject({ status: 'failed', failedBeforeStart: true })
     testing.reset()
     useUploadStore.setState({ files: rehydrate(saved) })
-    openPanel('All')
+    openPanel('Failed')
 
     const restored = rowNamed('big')
     expect(within(restored).getByText('This file is too large.')).toBeInTheDocument()

@@ -89,7 +89,7 @@ describe('two accounts in one browser', () => {
     expect(panelRows()).toHaveLength(2)
     expect(screen.getByText('mine-1')).toBeTruthy()
     expect(screen.queryByText('theirs-1')).toBeNull()
-    expect(tabCount('All')).toBe('2')
+    expect(tabCount('Active')).toBe('2')
     expect(tabCount('Active')).toBe('2')
 
     // Another tab signs in as u2. No row changed, and the views follow.
@@ -97,7 +97,7 @@ describe('two accounts in one browser', () => {
     expect(badge()).toBe('3')
     expect(panelRows()).toHaveLength(3)
     expect(screen.queryByText('mine-1')).toBeNull()
-    expect(tabCount('All')).toBe('3')
+    expect(tabCount('Active')).toBe('3')
 
     // Signed out: nobody's rows.
     act(() => signOutElsewhere())

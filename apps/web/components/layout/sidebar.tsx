@@ -30,6 +30,7 @@ import { StorageUsage, StorageRing } from '@/components/shared/storage-usage'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useAfterClose } from '@/components/shared/item-menu'
 import { DesktopAppDownload } from './desktop-app-download'
+import { useDesktopJobs, isDesktopJobActive, isDesktopJobMoving } from '@/hooks/use-desktop-jobs'
 import type { InstanceSettings } from '@/types'
 
 interface NavItem {
@@ -56,7 +57,13 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const closeUploadsPanel = () => { if (panelOpen) setPanelOpen(false) }
   // A count, not the rows, so progress writes don't re-render the sidebar.
   // The signed-in account's uploads only, though another's may still be running.
-  const activeUploads = useUploadStore((s) => visibleFiles(s).filter(isOnItsWay).length)
+  const browserUploads = useUploadStore((s) => visibleFiles(s).filter(isOnItsWay).length)
+  // The desktop app's jobs count too: a video converting on someone's machine
+  // is an upload on its way, even with the panel closed.
+  const { jobs: desktopJobs } = useDesktopJobs(Boolean(user))
+  const appUploads = desktopJobs.filter(isDesktopJobActive).length
+  const activeUploads = browserUploads + appUploads
+  const uploadsMoving = browserUploads > 0 || desktopJobs.some(isDesktopJobMoving)
   const { fetchNotifications } = useNotificationStore()
   const { orgName, orgLogoDark, orgLogoLight } = useBranding()
   // Resolved, not the raw preference: 'system' is neither 'light' nor 'dark',
@@ -180,9 +187,17 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 : 'text-text-secondary hover:bg-bg-hover/60 hover:text-text-primary',
             )}
             title={collapsed ? t('uploads') : undefined}
+            data-uploading={uploadsMoving ? 'true' : undefined}
           >
             <div className="relative shrink-0">
-              <Upload className="h-[18px] w-[18px]" strokeWidth={panelOpen ? 2 : 1.5} />
+              <Upload
+                data-testid="uploads-icon"
+                className={cn(
+                  'h-[18px] w-[18px]',
+                  uploadsMoving && 'text-accent motion-safe:animate-upload-rise',
+                )}
+                strokeWidth={panelOpen || uploadsMoving ? 2 : 1.5}
+              />
               {activeUploads > 0 && (
                 <span className="absolute -top-1 -right-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-0.5 text-[9px] font-bold text-white">
                   {activeUploads}

@@ -594,6 +594,9 @@ export interface AuthTokens {
 export interface DesktopJob {
   id: string;
   project_id: string;
+  project_name: string;
+  folder_id: string | null;
+  folder_name: string | null;
   user_id: string;
   user_name: string | null;
   label: string;

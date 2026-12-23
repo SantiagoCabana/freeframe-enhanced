@@ -280,12 +280,16 @@ assert(remoteView.includes('!purgedAssets.includes(asset.id)')
   && remoteView.includes('trash.folders = trash.folders.filter')
   && remoteView.includes('trash.projects = trash.projects.filter'),
   'la purga retira elementos al instante y evita que reaparezcan al refrescar');
-assert(remoteView.includes('window.api.freeframe.scanOrphans(project.id)')
-  && remoteView.includes('data.staleUploadObjects')
-  && remoteView.includes('data.abortedObjects')
-  && remoteView.includes('data.neverRegisteredObjects')
-  && remoteView.includes('que nunca llegaron '),
-  'liberar espacio detalla el origen de los archivos sueltos antes de borrarlos');
+// Cancelar limpia en el servidor y eliminar definitivamente borra de verdad:
+// ya no hace falta un botón aparte para recoger archivos sueltos.
+assert(!remoteView.includes('scanOrphans')
+  && !remoteView.includes('purgeOrphans')
+  && !html.includes('remote-orphans'),
+  'la papelera ya no ofrece «Liberar espacio»');
+assert(remoteView.includes('await refreshAfterFailedPurge(response.error)')
+  && remoteView.includes('Ya no estaba en la papelera')
+  && remoteView.includes('purgedFiles('),
+  'si la purga falla se explica en lenguaje claro y la lista se actualiza');
 assert(!remoteView.includes('publicationRefreshTimer')
   && remoteView.includes('void reloadProjectTree(projectId)'),
   'terminar una publicación invalida caché sin reconstruir la carpeta visible');
@@ -335,7 +339,7 @@ assert(html.indexOf('id="remote-upload-hint"') > html.indexOf('id="remote-detail
   && /\.library-content-frame\s*\{[\s\S]*?flex-direction:\s*column;/.test(css)
   && /\.library-upload-hint\s*\{[\s\S]*?align-self:\s*stretch;[\s\S]*?width:\s*100%;/.test(css)
   && /\.library-upload-hint\s*\{[\s\S]*?margin:\s*10px 0 0;/.test(css)
-  && !/\.library-upload-hint\s*\{[\s\S]*?grid-column:/.test(css)
+  && !/\.library-upload-hint\s*\{[^}]*grid-column:/.test(css)
   && !remoteView.includes('gridNode.appendChild(uploadHint)'),
   'el aviso de arrastre ocupa el ancho real al pie del contenido y no el de las columnas de tarjetas');
 assert(!css.includes('.entry-video .entry-body { padding-right: 45px; }'),
@@ -521,6 +525,41 @@ for (const sourceFile of cssGraph.files) {
   const relative = path.relative(path.join(root, 'src'), sourceFile);
   assert(fs.existsSync(path.join(root, 'dist', relative)), `el build copia ${relative}`);
 }
+assert(/\.recent-card:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--surface-2\);[^}]*box-shadow:\s*none;/.test(css),
+  'al pasar el cursor por Recientes no se pinta de azul: el texto sigue legible');
+assert(publicationService.includes('freeframeService.pauseAll()')
+  && !publicationService.includes('freeframeService.cancelAll()')
+  && freeframeService.includes('control.paused = true;')
+  && freeframeService.includes("error.message === 'paused' || control.paused"),
+  'cerrar la app pausa las subidas: al reabrir continúan en vez de empezar de cero');
+assert(publicationService.includes('void freeframeService.discardVersion(job.versionId)')
+  && publicationService.includes("job.phase === 'error' && job.versionId")
+  && freeframeService.includes('return api.abortIngest(versionId)'),
+  'cancelar un trabajo pausado o quitar uno fallido descarta su versión y sus archivos en el servidor');
+// --- Sin sesión la app abre en la pantalla de acceso ---------------------
+{
+  const accountView = fs.readFileSync(path.join(root, 'src/renderer/features/freeframe/library/account.ts'), 'utf8');
+  const lifecycleView = fs.readFileSync(path.join(root, 'src/renderer/features/freeframe/library/lifecycle.ts'), 'utf8');
+  assert(html.includes('id="ff-login-screen"') && html.includes('class="login-screen-art"')
+    && !html.includes('ff-login-modal') && !html.includes('ff-server-url') && !html.includes('ff-login-close'),
+    'el acceso es una pantalla propia, sin modal ni campo de servidor');
+  assert(!/google|github|olvidaste|regístrate|registrarse/i.test(html.slice(html.indexOf('ff-login-screen'), html.indexOf('remote-workspace'))),
+    'la pantalla de acceso solo pide correo y contraseña');
+  assert(accountView.includes("document.body.classList.toggle('is-signed-out', show)")
+    && accountView.includes('workspaceNode.hidden = show')
+    && lifecycleView.includes('showLoginScreen(true)')
+    && !lifecycleView.includes('Conéctate a FreeFrame para ver tu biblioteca.'),
+    'sin sesión se muestra el acceso en lugar del aviso vacío');
+  assert(css.includes('body.is-signed-out #global-search')
+    && css.includes('body.is-signed-out #ff-account-bar')
+    && css.includes('body.is-signed-out #tools-trash'),
+    'sin sesión se ocultan buscador, cuenta y papelera; Convertir y Logs siguen');
+  assert(freeframeService.includes('async function login(email: string, password: string)')
+    && freeframeService.includes('api.validateServerUrl(FREEFRAME_API_URL)')
+    && !accountView.includes('baseUrl'),
+    'el servidor es fijo: las credenciales no pueden ir a otra dirección');
+}
+
 assert(freeframeService.includes('ensurePublicAssetShare'),
   'toda subida completada intenta reutilizar o crear su enlace público');
 assert(remoteView.includes("item.kind === 'file'"),

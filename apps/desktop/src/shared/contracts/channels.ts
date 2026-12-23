@@ -8,7 +8,7 @@ import type { IpcResult, VideoId } from './common.js';
 import type { ConversionBatchEvent, ConversionBatchState, ConversionJobSnapshot, ConversionProbe, ConversionProgress, ConversionWaiting, ConvertResult } from './convert.js';
 import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectSummary, RecentVideoSummary, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
 import type { PublicationJobInput, PublicationJobSnapshot } from './publication.js';
-import type { AssetPurgeResult, FolderPurgeResult, OrphanPurgeResult, OrphanScanResult, ProjectPurgeResult } from './purge.js';
+import type { AssetPurgeResult, FolderPurgeResult, ProjectPurgeResult } from './purge.js';
 import type { ShareOptions, ShareSummary, ShareTargetType } from './shares.js';
 import type { UploadError, UploadOptions, UploadProgress, UploadResult, UploadRow } from './uploads.js';
 import type { LibraryListOptions, LibraryRefreshResult, LibraryStats, VideoDto } from './video.js';
@@ -87,8 +87,6 @@ export interface InvokeChannelMap {
   'ff:restoreFolder': { args: [string]; result: IpcResult<FolderSummary> };
   'ff:purgeAsset': { args: [string]; result: IpcResult<AssetPurgeResult> };
   'ff:purgeFolder': { args: [string]; result: IpcResult<FolderPurgeResult> };
-  'ff:scanOrphans': { args: [string]; result: IpcResult<OrphanScanResult> };
-  'ff:purgeOrphans': { args: [{ projectId: string; keys: string[] }]; result: IpcResult<OrphanPurgeResult> };
   'ff:shareLinks': { args: [{ projectId: string; search?: string }]; result: IpcResult<ShareSummary[]> };
   'ff:assetShares': { args: [string]; result: IpcResult<ShareSummary[]> };
   'ff:shareDetails': { args: [string]; result: IpcResult<ShareSummary> };

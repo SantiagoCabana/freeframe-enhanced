@@ -59,9 +59,12 @@ for (const channel of eventContracts) {
   assert(preloadEvents.has(channel), `el evento ${channel} no está expuesto por el preload`);
 }
 
-assert.strictEqual(invokeContracts.size, 90, 'el mapa conserva los 90 canales IPC actuales');
+assert.strictEqual(invokeContracts.size, 88, 'el mapa conserva los 88 canales IPC actuales');
 for (const channel of ['ff:publishVersion', 'ff:recentVideos']) {
   assert(invokeContracts.has(channel), `existe el canal ${channel}`);
+}
+for (const channel of ['ff:scanOrphans', 'ff:purgeOrphans']) {
+  assert(!invokeContracts.has(channel), `«Liberar espacio» se retiró: no existe ${channel}`);
 }
 assert.strictEqual(eventContracts.size, 12, 'el mapa conserva los 12 eventos actuales');
 

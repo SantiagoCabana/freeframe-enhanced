@@ -17,8 +17,8 @@ function register(): void {
 
   ipcMain.handle('ff:status', () => guard(async () => service.status(), null, null));
 
-  ipcMain.handle('ff:login', (_event: IpcMainInvokeEvent, { baseUrl, email, password }: { baseUrl: string; email: string; password: string }) =>
-    guard(async () => service.login(baseUrl, email, password), null, 'API de FreeFrame'));
+  ipcMain.handle('ff:login', (_event: IpcMainInvokeEvent, { email, password }: { email: string; password: string }) =>
+    guard(async () => service.login(email, password), null, 'API de FreeFrame'));
 
   ipcMain.handle('ff:logout', () => guard(async () => { downloads.cancelAll(); return service.logout(); }, null, null));
   ipcMain.handle('ff:downloadQualities', (_event: unknown, id: string) => guard(() => downloads.qualities(id)));
@@ -84,9 +84,6 @@ function register(): void {
   ipcMain.handle('ff:restoreFolder', (_event: IpcMainInvokeEvent, folderId: string) => guard(async () => api.restoreFolder(folderId)));
   ipcMain.handle('ff:purgeAsset', (_event: IpcMainInvokeEvent, assetId: string) => guard(async () => api.purgeAsset(assetId)));
   ipcMain.handle('ff:purgeFolder', (_event: IpcMainInvokeEvent, folderId: string) => guard(async () => api.purgeFolder(folderId)));
-  ipcMain.handle('ff:scanOrphans', (_event: IpcMainInvokeEvent, projectId: string) => guard(async () => api.scanOrphans(projectId)));
-  ipcMain.handle('ff:purgeOrphans', (_event: IpcMainInvokeEvent, { projectId, keys }: { projectId: string; keys: string[] }) =>
-    guard(async () => api.purgeOrphans(projectId, keys)));
 
   ipcMain.handle('ff:shareLinks', (_event: IpcMainInvokeEvent, { projectId, search }: { projectId: string; search?: string }) =>
     guard(async () => api.listShareLinks(projectId, search || ''), []));

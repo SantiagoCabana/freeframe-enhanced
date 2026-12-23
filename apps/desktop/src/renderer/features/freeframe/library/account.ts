@@ -5,7 +5,8 @@
 import { clear, el } from '../../../core/dom.js';
 import { closeAllDropdowns, dropdownClosed, type DropdownCloseReason } from '../../../core/dropdowns.js';
 import { expanded, folderTreeReads, folderTreeRevisions, folderTrees, pendingReads, viewCache } from './cache.js';
-import { accountActions, accountAvatar, accountDot, accountMenu, accountText, accountTrigger, barNode, emailInput, loginBtn, loginError, loginModal, passwordInput, serverUrlInput } from './dom-refs.js';
+import { accountActions, accountAvatar, accountDot, accountMenu, accountText, accountTrigger, barNode, emailInput, loginBtn, loginError, loginScreen, passwordInput, workspaceNode } from './dom-refs.js';
+import { report } from './actions.js';
 import { load } from './lifecycle.js';
 import { goRoot } from './navigate.js';
 import { account, setAccount, setAccountCheckedAt, setCurrentListing } from './state.js';
@@ -25,12 +26,9 @@ export function renderAccount(): void {
     setDot('off');
     accountText.textContent = 'Sin conexión a FreeFrame';
     accountAvatar.textContent = '?';
-    const connectBtn = el('button', 'shell-menu-item', 'Iniciar sesión');
-    connectBtn.type = 'button';
-    connectBtn.setAttribute('role', 'menuitem');
-    connectBtn.addEventListener('click', () => toggleLoginForm(true));
-    accountActions.appendChild(connectBtn);
     barNode.hidden = true;
+    closeAccountMenu();
+    showLoginScreen(true);
     return;
   }
 
@@ -53,15 +51,28 @@ export function renderAccount(): void {
   logoutBtn.addEventListener('click', doLogout);
   accountActions.appendChild(logoutBtn);
 
-  loginModal.hidden = true;
+  showLoginScreen(false);
   barNode.hidden = false;
 }
 
-export function toggleLoginForm(show: boolean): void {
-  loginModal.hidden = !show;
-  if (show) closeAllDropdowns('modal');
-  loginError.hidden = true;
-  if (show) emailInput.focus();
+/**
+ * Sin sesion la aplicacion abre directamente en la pantalla de acceso.
+ *
+ * La clase en `<body>` retira de la barra superior lo que no sirve sin
+ * cuenta (buscador, avatar, Papelera); Convertir y Logs siguen disponibles
+ * porque funcionan sin conexion.
+ */
+export function showLoginScreen(show: boolean): void {
+  const wasHidden = loginScreen.hidden;
+  document.body.classList.toggle('is-signed-out', show);
+  loginScreen.hidden = !show;
+  workspaceNode.hidden = show;
+  if (!show) return;
+  closeAllDropdowns('modal');
+  if (wasHidden) {
+    loginError.hidden = true;
+    emailInput.focus();
+  }
 }
 
 export function closeAccountMenu(reason: DropdownCloseReason = 'switch'): void {
@@ -84,7 +95,6 @@ export async function doLogin(event: SubmitEvent): Promise<void> {
 
   try {
     const response = await window.api.freeframe.login({
-      baseUrl: serverUrlInput.value.trim(),
       email: emailInput.value.trim(),
       password: passwordInput.value
     });
@@ -106,19 +116,19 @@ export async function doLogin(event: SubmitEvent): Promise<void> {
 
     renderAccount();
 
+    goRoot();
+    await load();
+
     // Sin el modulo de ingesta el servidor recodificaria todo, que es
-    // justamente lo que se quiere evitar. Conviene saberlo ahora.
+    // justamente lo que se quiere evitar. Conviene saberlo ahora; la pantalla
+    // de acceso ya se cerro, asi que el aviso va al resumen de la biblioteca.
     if (!response.data.ingestAvailable) {
-      showLoginError(
+      report(
         'Conectado, pero el servicio de subida no respondió. ' +
         (response.data.ingestReason || '') +
         ' Las subidas fallarán hasta que esté disponible.'
       );
-      loginModal.hidden = false;
     }
-
-    goRoot();
-    await load();
   } finally {
     loginBtn.disabled = false;
     loginBtn.textContent = 'Iniciar sesión';

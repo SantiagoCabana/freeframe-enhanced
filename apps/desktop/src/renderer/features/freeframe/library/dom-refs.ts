@@ -18,7 +18,6 @@ export const newProjectBtn = byId<HTMLButtonElement>('remote-new-project');
 export const sidebarNewProjectBtn = byId<HTMLButtonElement>('remote-sidebar-new-project');
 export const newFolderBtn = byId<HTMLButtonElement>('remote-new-folder');
 export const uploadBtn = byId<HTMLButtonElement>('remote-upload');
-export const orphansBtn = byId<HTMLButtonElement>('remote-orphans');
 export const folderMenuBtn = byId<HTMLButtonElement>('remote-folder-menu');
 export const refreshBtn = byId<HTMLButtonElement>('remote-refresh');
 
@@ -44,10 +43,9 @@ export const accountTrigger = byId<HTMLButtonElement>('ff-account-trigger');
 export const accountMenu = byId<HTMLElement>('ff-account-menu');
 export const accountAvatar = byId<HTMLElement>('ff-account-avatar');
 
-export const loginModal = byId<HTMLElement>('ff-login-modal');
+export const loginScreen = byId<HTMLElement>('ff-login-screen');
+export const workspaceNode = byId<HTMLElement>('remote-workspace');
 export const loginForm = byId<HTMLFormElement>('ff-login-form');
-export const serverUrlInput = byId<HTMLInputElement>('ff-server-url');
-export const loginCloseBtn = byId<HTMLButtonElement>('ff-login-close');
 export const emailInput = byId<HTMLInputElement>('ff-email');
 export const passwordInput = byId<HTMLInputElement>('ff-password');
 export const loginError = byId<HTMLElement>('ff-login-error');

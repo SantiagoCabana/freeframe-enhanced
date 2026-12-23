@@ -6,23 +6,26 @@ to everyone else: the rest of the team could not tell a video on its way from
 one nobody started, and the person running it answered by hand.
 
 The desktop app reports its queue to `PUT /desktop-jobs` while it works, and
-every member of the project reads it from `GET /projects/{id}/desktop-jobs`.
+the web shows it in the uploads panel through `GET /me/desktop-jobs`: the jobs
+of every project the reader can see, whoever is running them.
 """
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from sqlalchemy import or_
+from sqlalchemy.orm import aliased
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..middleware.auth import get_current_user
 from ..models.asset import Asset
 from ..models.desktop_job import ACTIVE_PHASES, DesktopJob, DesktopJobPhase
-from ..models.project import ProjectRole
+from ..models.folder import Folder
+from ..models.project import Project, ProjectMember, ProjectRole
 from ..models.user import User
 from ..schemas.desktop_job import DesktopJobBatch, DesktopJobResponse
-from ..services.permissions import require_project_role, require_project_visible
+from ..services.permissions import require_project_role
 
 router = APIRouter(tags=["desktop-jobs"])
 
@@ -47,10 +50,14 @@ def _is_stalled(job: DesktopJob, now: datetime) -> bool:
     return now - updated > STALLED_AFTER
 
 
-def _response(job: DesktopJob, user_name: str, now: datetime) -> DesktopJobResponse:
+def _response(job: DesktopJob, user_name: str, now: datetime,
+              project_name: str = "", folder_name: str | None = None) -> DesktopJobResponse:
     return DesktopJobResponse(
         id=job.id,
         project_id=job.project_id,
+        project_name=project_name,
+        folder_id=job.folder_id,
+        folder_name=folder_name,
         user_id=job.user_id,
         user_name=user_name,
         label=job.label,
@@ -106,6 +113,11 @@ def report_jobs(
             if owned is None:
                 asset_id = None
         version_id = report.version_id if asset_id is not None else None
+        folder_id = report.folder_id
+        if folder_id is not None and db.query(Folder.id).filter(
+            Folder.id == folder_id, Folder.project_id == report.project_id,
+        ).first() is None:
+            folder_id = None
 
         job = existing.get(report.client_job_id)
         if job is None:
@@ -118,6 +130,7 @@ def report_jobs(
             db.add(job)
             existing[report.client_job_id] = job
         job.project_id = report.project_id
+        job.folder_id = folder_id
         job.label = report.label
         job.phase = report.phase
         job.percent = report.percent
@@ -143,37 +156,48 @@ def report_jobs(
     return [_response(job, current_user.name, now) for job in rows]
 
 
-@router.get("/projects/{project_id}/desktop-jobs", response_model=list[DesktopJobResponse])
-def list_project_jobs(
-    project_id: uuid.UUID,
-    include_finished: bool = Query(default=False),
+@router.get("/me/desktop-jobs", response_model=list[DesktopJobResponse])
+def list_my_jobs(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """What is being prepared for this project right now.
+    """Desktop work in every project the reader can see, for the uploads panel.
 
-    Anyone who can see the project sees it, including the members who cannot
-    upload: knowing that a video is on its way is the point.
-
-    Finished, failed and cancelled jobs are left out unless asked for, so the
-    panel shows work in progress and not a log.
+    Members who cannot upload see it too: knowing that a video is on its way is
+    the point. Failed and cancelled jobs stay for a day so whoever was waiting
+    can read why; a finished one is not listed, the video itself says so.
     """
-    require_project_visible(db, project_id, current_user)
     now = datetime.now(timezone.utc)
 
     # Old finished rows are swept here instead of by a worker: this table only
     # exists to be read, and the read is the one moment we know it matters.
     db.query(DesktopJob).filter(
-        DesktopJob.project_id == project_id,
         DesktopJob.phase.in_([DesktopJobPhase.done, DesktopJobPhase.failed, DesktopJobPhase.cancelled]),
         DesktopJob.updated_at < now - KEEP_FINISHED,
     ).delete(synchronize_session=False)
     db.commit()
 
-    query = db.query(DesktopJob, User.name).join(User, User.id == DesktopJob.user_id).filter(
-        DesktopJob.project_id == project_id,
+    member = db.query(ProjectMember.project_id).filter(
+        ProjectMember.user_id == current_user.id,
+        ProjectMember.deleted_at.is_(None),
     )
-    if not include_finished:
-        query = query.filter(DesktopJob.phase.in_(ACTIVE_PHASES))
-    rows = query.order_by(DesktopJob.created_at.asc()).limit(200).all()
-    return [_response(job, name, now) for job, name in rows]
+    visible = db.query(Project.id).filter(
+        Project.deleted_at.is_(None),
+        or_(Project.id.in_(member), Project.is_public.is_(True)),
+    )
+    folder = aliased(Folder)
+    rows = (
+        db.query(DesktopJob, User.name, Project.name, folder.name)
+        .join(User, User.id == DesktopJob.user_id)
+        .join(Project, Project.id == DesktopJob.project_id)
+        .outerjoin(folder, folder.id == DesktopJob.folder_id)
+        .filter(
+            DesktopJob.project_id.in_(visible),
+            DesktopJob.phase != DesktopJobPhase.done,
+        )
+        .order_by(DesktopJob.created_at.asc())
+        .limit(200)
+        .all()
+    )
+    return [_response(job, user_name, now, project_name, folder_name)
+            for job, user_name, project_name, folder_name in rows]

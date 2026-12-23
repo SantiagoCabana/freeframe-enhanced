@@ -241,7 +241,9 @@ async function uploadVideo({ videoId, projectId, folderId, title, assetId, resum
       // Pausar no es un fallo: la fila queda tal cual, a medio camino, para
       // que al reanudar se reutilice en vez de abrir otra. Marcarla como
       // error llenaba el historial de fallos que nunca ocurrieron.
-      if (!control.cancelled && error.message === 'paused') {
+      // Al cerrar la app la conexion se corta con `paused` puesto: el error que
+      // llega es el del corte, pero sigue siendo una pausa.
+      if (!control.cancelled && (error.message === 'paused' || control.paused)) {
         incidentMonitor.reset('Subidas a FreeFrame');
         throw new Error('paused');
       }
@@ -295,10 +297,14 @@ async function status() {
   }
 }
 
-async function login(baseUrl: string, email: string, password: string) {
+/**
+ * El servidor es fijo: la pantalla de acceso solo pide correo y contraseña,
+ * asi nadie puede entregar sus credenciales a una direccion equivocada.
+ */
+async function login(email: string, password: string) {
   if (!email || !password) throw new Error('Completa el correo y la contrasena.');
 
-  const url = api.validateServerUrl(baseUrl);
+  const url = api.validateServerUrl(FREEFRAME_API_URL);
 
   const tokens = await api.login(url, email, password);
   session.save({
@@ -364,7 +370,7 @@ function uploadState(videoId: VideoId) {
   };
 }
 
-/** Cancela todo lo que este en vuelo. Se llama al cerrar la app. */
+/** Cancela todo lo que este en vuelo. */
 function cancelAll(): number {
   for (const control of active.values()) {
     control.cancelled = true;
@@ -373,6 +379,33 @@ function cancelAll(): number {
   const count = active.size;
   active.clear();
   return count;
+}
+
+/**
+ * Corta las subidas en vuelo SIN cancelarlas. Se llama al cerrar la app.
+ *
+ * Cerrar no es renunciar al video: la version queda abierta en el servidor y
+ * al volver a abrir la app la subida continua donde se quedo. Cancelarlas aqui
+ * le pedia al servidor que las descartara y al reabrir se empezaba de cero.
+ */
+function pauseAll(): number {
+  for (const control of active.values()) {
+    control.paused = true;
+    control.abort?.();
+  }
+  const count = active.size;
+  active.clear();
+  return count;
+}
+
+/**
+ * Descarta en el servidor una version que ya no se va a terminar: borra sus
+ * archivos del bucket y sus filas. Sin esto, cancelar un trabajo pausado o
+ * fallido dejaba los segmentos subidos huerfanos para siempre.
+ */
+function discardVersion(versionId: string | null | undefined): Promise<boolean> {
+  if (!versionId) return Promise.resolve(false);
+  return api.abortIngest(versionId);
 }
 
 module.exports = {
@@ -391,5 +424,7 @@ module.exports = {
   pauseUpload,
   uploadState,
   cancelAll,
+  pauseAll,
+  discardVersion,
   active
 };

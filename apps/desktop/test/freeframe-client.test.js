@@ -156,12 +156,14 @@ async function run() {
     return response(200, {
       asset_id: 'asset-1',
       deleted_objects: 42,
+      failed_objects: 2,
       prefixes: ['processed/project/asset-1/version-1/']
     });
   };
   assert.deepStrictEqual(await api.purgeAsset('asset-1'), {
     assetId: 'asset-1',
     deletedObjects: 42,
+    failedObjects: 2,
     prefixes: ['processed/project/asset-1/version-1/']
   }, 'normaliza el resultado del borrado definitivo');
 
@@ -202,7 +204,7 @@ async function run() {
     return response(200, { project_id: 'project-deleted', deleted_objects: 12, prefixes: ['processed/project-deleted/'] });
   };
   assert.deepStrictEqual(await api.purgeProject('project-deleted'), {
-    projectId: 'project-deleted', deletedObjects: 12, prefixes: ['processed/project-deleted/']
+    projectId: 'project-deleted', deletedObjects: 12, failedObjects: 0, prefixes: ['processed/project-deleted/']
   }, 'normaliza la purga definitiva del proyecto');
 
   delete require.cache[thumbnailPath];

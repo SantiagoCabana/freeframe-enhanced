@@ -2,7 +2,7 @@ import logging
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone, timedelta
 
-from sqlalchemy import text, func
+from sqlalchemy import text, func, or_
 from sqlalchemy.orm import Session
 
 from .celery_app import celery_app
@@ -22,7 +22,9 @@ from ..models.instance_branding import InstanceBranding
 from ..models.user import User
 from ..models.activity import Mention, ActivityLog, Notification
 from ..models.desktop_job import DesktopJob
+from ..models.desktop_thumbnail_history import DesktopThumbnailHistory
 from ..services.owned_keys import is_project_logo_key
+from ..services.hls_ingest_paths import build_prefix
 from ..services.s3_service import (
     list_stale_multipart_uploads, abort_multipart_upload, delete_object, delete_prefix, list_keys,
     head_object_size,
@@ -73,6 +75,8 @@ class PurgeCounts:
     share_links: int = 0
     share_links_expired: int = 0
     s3_deletes: int = 0
+    s3_failures: int = 0
+    s3_kept_shared: int = 0
 
 
 def _purge_comment(db, comment_id, counts: PurgeCounts) -> None:
@@ -96,22 +100,67 @@ def _purge_comment(db, comment_id, counts: PurgeCounts) -> None:
     db.flush()
 
 
-def _reclaim_media_s3(mf, counts: PurgeCounts) -> None:
-    """Best-effort delete of a MediaFile's S3 objects. processed is a prefix (HLS or single key)."""
-    _safe(delete_object, mf.s3_key_raw)
-    counts.s3_deletes += 1
-    if mf.s3_key_processed:
-        _safe(delete_prefix, mf.s3_key_processed)
+def _key_in_use_elsewhere(db, mf, key: str, as_prefix: bool) -> bool:
+    """Whether another media row still names `key` (or, for a prefix, anything under it).
+
+    Rows are copied between instances that share one bucket, and a version can be
+    re-pointed at another's files; deleting an object a surviving row still
+    streams would break that row with no way back.
+    """
+    columns = (MediaFile.s3_key_raw, MediaFile.s3_key_processed,
+               MediaFile.s3_key_download, MediaFile.s3_key_thumbnail)
+    if as_prefix:
+        base = key.rstrip("/")
+        conditions = [c == base for c in columns] + [c.like(base.replace("%", r"\%").replace("_", r"\_") + "/%", escape="\\")
+                                                       for c in columns]
+    else:
+        conditions = [c == key for c in columns]
+    return db.query(MediaFile.id).filter(MediaFile.id != mf.id, or_(*conditions)).first() is not None
+
+
+def _reclaim_media_s3(mf, counts: PurgeCounts, db=None) -> None:
+    """Best-effort delete of a MediaFile's S3 objects. processed is a prefix (HLS or single key).
+
+    With `db`, a key another media row still uses is left in place.
+    """
+    def reclaim(fn, key, as_prefix=False):
+        if db is not None and _key_in_use_elsewhere(db, mf, key, as_prefix):
+            counts.s3_kept_shared += 1
+            return
+        if not _safe(fn, key):
+            counts.s3_failures += 1
         counts.s3_deletes += 1
+
+    reclaim(delete_object, mf.s3_key_raw)
+    if mf.s3_key_processed:
+        reclaim(delete_prefix, mf.s3_key_processed, as_prefix=True)
     if mf.s3_key_download:
         # Written under the processed prefix, so the sweep above reclaims it in
         # practice. Named anyway: the download rung is a whole rendition, and
         # its reclamation must not rest on the two keys happening to be related.
-        _safe(delete_object, mf.s3_key_download)
-        counts.s3_deletes += 1
+        reclaim(delete_object, mf.s3_key_download)
     if mf.s3_key_thumbnail:
-        _safe(delete_object, mf.s3_key_thumbnail)
-        counts.s3_deletes += 1
+        reclaim(delete_object, mf.s3_key_thumbnail)
+
+
+def _reclaim_ingest_prefix(db, version, media, counts: PurgeCounts) -> None:
+    """Reclaim a desktop upload's folder even when it never completed.
+
+    Until /complete runs, the row only names the master playlist: the segments
+    already sent sit beside it with nothing pointing at them. The folder is
+    derived from the version itself, so only that version's objects can match.
+    """
+    asset = db.query(Asset).filter(Asset.id == version.asset_id).first()
+    if asset is None:
+        return
+    prefix = build_prefix(asset.project_id, asset.id, version.id)
+    if not any(mf.s3_key_raw == f"{prefix}/master.m3u8" for mf in media):
+        return
+    if any(mf.s3_key_processed and mf.s3_key_processed.rstrip("/") == prefix for mf in media):
+        return  # already swept as the processed prefix
+    if not _safe(delete_prefix, prefix + "/"):
+        counts.s3_failures += 1
+    counts.s3_deletes += 1
 
 
 def _purge_version(db, version_id, counts: PurgeCounts) -> None:
@@ -123,7 +172,8 @@ def _purge_version(db, version_id, counts: PurgeCounts) -> None:
     db.query(CarouselItem).filter(CarouselItem.version_id == version_id).delete(synchronize_session=False)
     media = db.query(MediaFile).filter(MediaFile.version_id == version_id).all()
     for mf in media:
-        _reclaim_media_s3(mf, counts)
+        _reclaim_media_s3(mf, counts, db)
+    _reclaim_ingest_prefix(db, v, media, counts)
     counts.media_files += len(media)
     db.query(MediaFile).filter(MediaFile.version_id == version_id).delete(synchronize_session=False)
     # comments on this version (recurse each; every comment has a version_id, NOT NULL)
@@ -174,6 +224,9 @@ def _purge_asset(db, asset_id, counts: PurgeCounts) -> None:
     db.query(ActivityLog).filter(ActivityLog.asset_id == asset_id).delete(synchronize_session=False)
     db.query(Notification).filter(Notification.asset_id == asset_id).delete(synchronize_session=False)
     db.query(DesktopJob).filter(DesktopJob.asset_id == asset_id).delete(synchronize_session=False)
+    # Its objects live under the asset's version prefixes, already reclaimed above.
+    db.query(DesktopThumbnailHistory).filter(
+        DesktopThumbnailHistory.asset_id == asset_id).delete(synchronize_session=False)
     db.query(Asset).filter(Asset.id == asset_id).delete(synchronize_session=False)
     counts.assets += 1
     db.flush()
@@ -200,6 +253,8 @@ def _purge_folder(db, folder_id, counts: PurgeCounts) -> None:
         _purge_share_link(db, link.id, counts)
     db.query(ShareLinkItem).filter(ShareLinkItem.folder_id == folder_id).delete(synchronize_session=False)
     db.query(AssetShare).filter(AssetShare.folder_id == folder_id).delete(synchronize_session=False)
+    db.query(DesktopJob).filter(DesktopJob.folder_id == folder_id).update(
+        {DesktopJob.folder_id: None}, synchronize_session=False)
     db.query(Folder).filter(Folder.id == folder_id).delete(synchronize_session=False)
     counts.folders += 1
     db.flush()

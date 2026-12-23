@@ -72,6 +72,8 @@ function buildReport(jobs: PublicationJobSnapshot[]): Record<string, unknown>[] 
     report.push({
       client_job_id: job.id,
       project_id: projectId,
+      // La web muestra "Proyecto › Carpeta": sin carpeta es la raiz.
+      folder_id: job.options?.folderId || null,
       label: (job.label || 'Video').slice(0, 255),
       phase,
       percent: clamp(job.percent, 100),
