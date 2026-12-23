@@ -51,6 +51,9 @@
     "desktopJobsStalledHint": "This computer stopped reporting. The app may have been closed.",
     "desktopJobsBy": "by {name}",
     "desktopJobsRemaining": "{time} left",
+    "desktopJobsFailed": "Failed",
+    "desktopJobsCancelled": "Cancelled",
+    "desktopJobsApp": "App",
     "menu": "{name} menu", "select": "Select {name}", "deselect": "Deselect {name}", "download": "Download", "copyAssetUrl": "Copy Asset URL", "rename": "Rename", "delete": "Delete", "createShareLink": "Create Share Link"
   },
   "navigation": {

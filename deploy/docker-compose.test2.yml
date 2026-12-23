@@ -36,7 +36,7 @@ services:
       DISABLE_DOCS: 'true'
       S3_MANAGE_BUCKET_CORS: 'false'
       HLS_PROXY_SEGMENTS: 'true'
-      HLS_INGEST_ALLOW_UNSAFE_PUT: 'false'
+      HLS_INGEST_ALLOW_UNSAFE_PUT: 'true'
       DESKTOP_LATEST_VERSION: ${DESKTOP_LATEST_VERSION:-1.0.9}
       DESKTOP_DOWNLOAD_URL: ${DESKTOP_DOWNLOAD_URL:-https://github.com/SantiagoCabana/freeframe-enhanced/releases/latest}
       DESKTOP_RELEASE_NOTES: ${DESKTOP_RELEASE_NOTES:-}

@@ -20,7 +20,7 @@ vi.mock('@/lib/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api')>()),
   api: { post: vi.fn(), get: vi.fn().mockResolvedValue([]), patch: vi.fn() },
 }))
-vi.mock('swr', () => ({ mutate: vi.fn() }))
+vi.mock('swr', () => ({ default: () => ({ data: undefined }), mutate: vi.fn() }))
 
 import { api } from '@/lib/api'
 import { UploadsPanel } from '../uploads-panel'

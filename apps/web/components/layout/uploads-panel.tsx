@@ -26,6 +26,9 @@ import {
 import { useUploadSpeedStore } from '@/stores/upload-speed-store'
 import { carriesFiles } from '@/lib/drag'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { useDesktopJobs, isDesktopJobActive, isDesktopJobMoving } from '@/hooks/use-desktop-jobs'
+import type { DesktopJob } from '@/types'
+import { DesktopJobRow } from './desktop-job-row'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -36,14 +39,13 @@ function getFileIcon(fileType: string) {
   return <FileIcon className="h-5 w-5" />
 }
 
-type FilterTab = 'all' | 'active' | 'complete' | 'failed'
+type FilterTab = 'active' | 'complete' | 'failed'
 
 /** A resume the user asked for, waiting for its turn: `interrupted` in storage, on its way in the panel. */
 const isWaitingResume = (f: UploadFile) => f.status === 'interrupted' && f.queuedResume === true
 
 function matchesFilter(f: UploadFile, filter: FilterTab): boolean {
   switch (filter) {
-    case 'all': return true
     // `interrupted` is deliberately not active: nothing is being transferred, so
     // listing it here would put a row that cannot move next to ones that are.
     // `elsewhere` is: bytes are moving, just not from this tab. So are rows
@@ -138,7 +140,6 @@ function listingOf(files: UploadFile[], filter: FilterTab): string[] {
 }
 
 interface PanelCounts {
-  all: number
   active: number
   complete: number
   failed: number
@@ -147,7 +148,7 @@ interface PanelCounts {
 }
 
 function countsOf(files: UploadFile[]): PanelCounts {
-  const counts: PanelCounts = { all: files.length, active: 0, complete: 0, failed: 0, queued: 0 }
+  const counts: PanelCounts = { active: 0, complete: 0, failed: 0, queued: 0 }
   for (const f of files) {
     if (matchesFilter(f, 'active')) counts.active++
     if (f.status === 'complete') counts.complete++
@@ -182,7 +183,7 @@ function groupsOf(listing: string[]): { label: string; ids: string[] }[] {
 
 /** What a closed panel selects: nothing to sort or count on every write. */
 const NO_LISTING: string[] = []
-const NO_COUNTS: PanelCounts = { all: 0, active: 0, complete: 0, failed: 0, queued: 0 }
+const NO_COUNTS: PanelCounts = { active: 0, complete: 0, failed: 0, queued: 0 }
 
 // ─── Status Badge ─────────────────────────────────────────────────────────────
 
@@ -746,6 +747,30 @@ function DropNotes() {
   )
 }
 
+/** The desktop app's jobs, above the browser's own rows: brief, with no actions. */
+function DesktopJobsSection({ jobs }: { jobs: DesktopJob[] }) {
+  if (jobs.length === 0) return null
+  return (
+    <div>
+      <div className="px-4 pt-4 pb-1">
+        <span
+          data-testid="upload-group"
+          className="text-[10px] font-medium text-text-tertiary uppercase tracking-wider"
+        >
+          Desktop app
+        </span>
+      </div>
+      <ul className="flex flex-col gap-1 px-2">
+        {jobs.map((job) => (
+          <li key={job.id}>
+            <DesktopJobRow job={job} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function UploadsPanel({
   railCollapsed = true,
 }: {
@@ -769,6 +794,12 @@ export function UploadsPanel({
   // every progress write (spec goal 14).
   const listing = useUploadStore(useShallow((s) => (s.panelOpen ? listingOf(visibleFiles(s), filter) : NO_LISTING)))
   const counts = useUploadStore(useShallow((s) => (s.panelOpen ? countsOf(visibleFiles(s)) : NO_COUNTS)))
+  // What the desktop app is converting or uploading, on any machine, for the
+  // projects this account can see. Asked for only while the panel is open.
+  const { jobs: desktopJobs } = useDesktopJobs(panelOpen)
+  const appActive = desktopJobs.filter(isDesktopJobActive)
+  const appFailed = desktopJobs.filter((job) => !isDesktopJobActive(job))
+  const appListed = filter === 'active' ? appActive : filter === 'failed' ? appFailed : []
   const scrollRef = React.useRef<HTMLDivElement>(null)
   const sentinelRef = React.useRef<HTMLDivElement>(null)
 
@@ -804,12 +835,16 @@ export function UploadsPanel({
   // row whose turn has begun, so the action is offered exactly while it has
   // someone to act on.
   const anyQueued = counts.queued > 0
+  const failedCount = counts.failed + appFailed.length
+  // Something is really moving: a running browser upload or an app job that
+  // is still reporting. Waiting rows and interrupted jobs do not count.
+  const moving = counts.active - counts.queued > 0 || appActive.some(isDesktopJobMoving)
+  const appRunning = appActive.length
 
   const tabs: { id: FilterTab; label: string; count: number }[] = [
-    { id: 'all', label: 'All', count: counts.all },
-    { id: 'active', label: 'Active', count: counts.active },
+    { id: 'active', label: 'Active', count: counts.active + appActive.length },
     { id: 'complete', label: 'Complete', count: counts.complete },
-    { id: 'failed', label: 'Failed', count: counts.failed },
+    { id: 'failed', label: 'Failed', count: failedCount },
   ]
 
   return (
@@ -867,9 +902,17 @@ export function UploadsPanel({
           {/* Focusable by script only: where focus goes when the button it was on goes away. */}
           <h2 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-text-primary outline-none">
             Uploads
-            {counts.active > 0 && (
-              <span className="ml-1.5 text-xs font-normal text-accent">
-                {headerCount(counts)}
+            {(counts.active > 0 || appRunning > 0) && (
+              <span className="ml-1.5 inline-flex items-center gap-1.5 text-xs font-normal text-accent">
+                {moving && (
+                  <span data-testid="uploads-in-progress" aria-hidden="true" className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
+                  </span>
+                )}
+                {[headerCount(counts), appRunning > 0 ? `${appRunning} in the app` : '']
+                  .filter(Boolean)
+                  .join(' · ')}
               </span>
             )}
           </h2>
@@ -920,6 +963,16 @@ export function UploadsPanel({
                 )}
               >
                 {tab.label}
+                {tab.id === 'failed' && failedCount > 0 && (
+                  <span
+                    role="img"
+                    aria-label="Something failed"
+                    data-testid="failed-alert"
+                    className="ml-1 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-error align-[-2px] text-[9px] font-bold leading-none text-white"
+                  >
+                    !
+                  </span>
+                )}
                 {tab.count > 0 && (
                   <span className={cn(
                     'ml-1 text-[10px]',
@@ -935,22 +988,23 @@ export function UploadsPanel({
 
         {/* Content */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto">
-          {listing.length === 0 && !historyLoading ? (
+          {listing.length === 0 && appListed.length === 0 && !historyLoading ? (
             <div className="flex flex-col items-center justify-center h-full text-center px-6">
               <div className="h-12 w-12 rounded-full bg-bg-tertiary flex items-center justify-center mb-3">
                 <FileIcon className="h-6 w-6 text-text-tertiary" />
               </div>
               <p className="text-sm text-text-secondary">
-                {filter === 'all' ? 'No uploads yet' : `No ${filter} uploads`}
+                {`No ${filter} uploads`}
               </p>
               <p className="text-xs text-text-tertiary mt-1">
-                {filter === 'all'
-                  ? 'Upload files from any project to track them here.'
+                {filter === 'active'
+                  ? 'Uploads from this browser and from the desktop app show up here.'
                   : 'Items will appear here as uploads progress.'}
               </p>
             </div>
           ) : (
             <>
+              <DesktopJobsSection jobs={appListed} />
               {groupsOf(listing).map((group) => (
                 <div key={group.label}>
                   <div className="px-4 pt-4 pb-1">

@@ -22,6 +22,7 @@ from ..services import publication, s3_service, storage
 from ..services.hls_download import archive_objects, resolve_hls_reference
 from ..services.hls_ingest_paths import CONTENT_TYPES, build_prefix
 from ..services.permissions import folder_chain_is_live, require_project_role
+from ..tasks import cleanup_tasks
 
 router = APIRouter(prefix="/hls-ingest", tags=["hls-ingest"])
 EXPIRES = 6 * 3600
@@ -246,7 +247,18 @@ def complete(body: CompleteIngest, db: Session = Depends(get_db), user: User = D
 
 @router.post("/abort", status_code=204)
 def abort(body: VersionRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    _, version, _, _ = _pending(db, body.version_id, user)
-    version.processing_status = ProcessingStatus.failed
+    """Throw a cancelled upload away: its objects in storage and its rows.
+
+    Nothing else ever reclaims them: the version only names its master playlist
+    until /complete, so the segments already sent would sit in the bucket with
+    no row pointing at them. A brand-new video that loses its only version goes
+    with it, or it would linger as an empty card.
+    """
+    asset, version, _, _ = _pending(db, body.version_id, user)
+    counts = cleanup_tasks.PurgeCounts()
+    cleanup_tasks._purge_version(db, version.id, counts)
+    remaining = db.query(AssetVersion.id).filter(AssetVersion.asset_id == asset.id).first()
+    if remaining is None and asset.status == AssetStatus.draft:
+        cleanup_tasks._purge_asset(db, asset.id, counts)
     db.commit()
     return Response(status_code=204)

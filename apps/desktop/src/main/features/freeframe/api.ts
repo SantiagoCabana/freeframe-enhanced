@@ -689,6 +689,7 @@ async function purgeAsset(assetId: string) {
   return {
     assetId: requiredString(body.asset_id, 'asset_id'),
     deletedObjects: optionalNumber(body.deleted_objects) || 0,
+    failedObjects: optionalNumber(body.failed_objects) || 0,
     prefixes
   };
 }
@@ -701,6 +702,7 @@ async function purgeProject(projectId: string) {
   return {
     projectId: requiredString(body.project_id, 'project_id'),
     deletedObjects: optionalNumber(body.deleted_objects) || 0,
+    failedObjects: optionalNumber(body.failed_objects) || 0,
     prefixes: Array.isArray(body.prefixes)
       ? body.prefixes.filter((value): value is string => typeof value === 'string')
       : []
@@ -724,6 +726,7 @@ async function purgeFolder(folderId: string) {
     projectId: requiredString(body.project_id, 'project_id'),
     deletedAssets: optionalNumber(body.deleted_assets) || 0,
     deletedObjects: optionalNumber(body.deleted_objects) || 0,
+    failedObjects: optionalNumber(body.failed_objects) || 0,
     prefixes: Array.isArray(body.prefixes)
       ? body.prefixes.filter((value): value is string => typeof value === 'string')
       : []
@@ -731,53 +734,9 @@ async function purgeFolder(folderId: string) {
 }
 
 /**
- * Inventario de archivos del bucket que ya no pertenecen a ningun video.
- *
- * Solo informa: el borrado va en una llamada aparte para que el usuario vea
- * primero cuanto espacio se libera.
+ * Descarta una subida cancelada: el servidor borra su carpeta en el bucket y
+ * sus filas. Nunca lanza: si falla, la cancelacion local sigue adelante.
  */
-async function scanOrphans(projectId: string) {
-  const data = await authed(`/hls-ingest/projects/${projectId}/orphans`, { target: 'ingest' });
-  const body = record(data, 'revision de archivos sueltos');
-  return {
-    projectId: requiredString(body.project_id, 'project_id'),
-    objects: optionalNumber(body.objects) || 0,
-    sizeBytes: optionalNumber(body.size_bytes) || 0,
-    keys: Array.isArray(body.keys)
-      ? body.keys.filter((value): value is string => typeof value === 'string')
-      : [],
-    // El sidecar manda las claves de forma desconocida como lista, no como
-    // cuenta: aca solo interesa cuantas son, porque esas no se borran nunca.
-    unrecognisedKeys: Array.isArray(body.unrecognised_keys) ? body.unrecognised_keys.length : 0,
-    recentSkipped: optionalNumber(body.recent_skipped) || 0,
-    protectedSkipped: optionalNumber(body.protected_skipped) || 0,
-    neverRegisteredObjects: optionalNumber(body.never_registered_objects) || 0,
-    abortedObjects: optionalNumber(body.aborted_objects) || 0,
-    staleUploadObjects: optionalNumber(body.stale_upload_objects) || 0,
-    minAgeHours: optionalNumber(body.min_age_hours) || 0,
-    staleUploadHours: optionalNumber(body.stale_upload_hours) || 0,
-    truncated: body.truncated === true
-  };
-}
-
-/**
- * Borra las claves indicadas. El sidecar vuelve a revisar y solo elimina las
- * que sigan sueltas, asi que una lista vieja nunca puede llevarse un video vivo.
- */
-async function purgeOrphans(projectId: string, keys: string[]) {
-  const data = await authed(`/hls-ingest/projects/${projectId}/orphans`, {
-    method: 'POST', body: { keys }, target: 'ingest'
-  });
-  const body = record(data, 'limpieza de archivos sueltos');
-  return {
-    projectId: requiredString(body.project_id, 'project_id'),
-    deletedObjects: optionalNumber(body.deleted_objects) || 0,
-    sizeBytes: optionalNumber(body.size_bytes) || 0,
-    skippedObjects: optionalNumber(body.skipped_objects) || 0
-  };
-}
-
-/** Marca la version como fallida. Nunca lanza: es limpieza best-effort. */
 async function abortIngest(versionId: string): Promise<boolean> {
   try {
     await authed('/hls-ingest/abort', {
@@ -883,8 +842,6 @@ module.exports = {
   purgeAsset,
   purgeProject,
   purgeFolder,
-  scanOrphans,
-  purgeOrphans,
   listShareLinks,
   listAssetShares,
   shareDetails,

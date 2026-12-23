@@ -116,27 +116,62 @@ def test_a_foreign_asset_is_not_linked(live_db, seed):
     assert good[0].asset_id == mine.id and good[0].version_id == version.id
 
 
+def folder_in(db, project, owner, name="Clases"):
+    from apps.api.models.folder import Folder
+    folder = Folder(project_id=project.id, name=name, created_by=owner.id)
+    db.add(folder)
+    db.flush()
+    return folder
+
+
 def test_everyone_in_the_project_can_watch(live_db, seed):
     """Knowing that a video is on its way is the point, so the members who
     cannot upload see it too. Somebody outside a private project does not."""
     owner = seed.user()
     watcher = seed.user()
     outsider = seed.user()
-    project = seed.project(owner)
+    project = seed.project(owner, name="CLASES")
     seed.member(project, watcher, ProjectRole.viewer)
     jobs.report_jobs(DesktopJobBatch(jobs=[report(project, "job-1")]), live_db, owner)
 
-    seen = jobs.list_project_jobs(project.id, False, live_db, watcher)
+    seen = jobs.list_my_jobs(live_db, watcher)
     assert [row.label for row in seen] == ["Clase 1.mp4"]
     assert seen[0].user_name == owner.name, "se ve de quién es el trabajo"
+    assert seen[0].project_name == "CLASES", "se ve a qué proyecto va"
 
-    with pytest.raises(HTTPException) as exc:
-        jobs.list_project_jobs(project.id, False, live_db, outsider)
-    assert exc.value.status_code == 403
+    assert jobs.list_my_jobs(live_db, outsider) == [], "un proyecto privado ajeno no se asoma"
 
 
-def test_the_panel_shows_work_in_progress_not_a_log(live_db, seed):
-    """Finished, failed and cancelled jobs are left out unless asked for."""
+def test_a_public_project_is_watched_by_anyone(live_db, seed):
+    owner = seed.user()
+    stranger = seed.user()
+    project = seed.project(owner, public=True)
+    jobs.report_jobs(DesktopJobBatch(jobs=[report(project, "job-1")]), live_db, owner)
+    assert [row.label for row in jobs.list_my_jobs(live_db, stranger)] == ["Clase 1.mp4"]
+
+
+def test_the_row_says_where_the_video_is_going(live_db, seed):
+    """The panel shows `Project › Folder`. A folder from another project is not
+    linked, for the same reason a foreign asset is not."""
+    owner = seed.user()
+    project = seed.project(owner, name="CLASES")
+    other = seed.project(owner, name="OTRO")
+    folder = folder_in(live_db, project, owner, name="Módulo 1")
+    foreign = folder_in(live_db, other, owner, name="Ajena")
+
+    jobs.report_jobs(DesktopJobBatch(jobs=[
+        report(project, "job-1", folder_id=folder.id),
+        report(project, "job-2", folder_id=foreign.id),
+    ]), live_db, owner)
+
+    seen = jobs.list_my_jobs(live_db, owner)
+    assert {(row.project_name, row.folder_id, row.folder_name) for row in seen} == {
+        ("CLASES", folder.id, "Módulo 1"), ("CLASES", None, None)}
+
+
+def test_the_panel_lists_work_in_progress_and_what_went_wrong(live_db, seed):
+    """A finished job is not listed (the video itself says so); failed and
+    cancelled ones stay so whoever was waiting can read why."""
     owner = seed.user()
     project = seed.project(owner)
     jobs.report_jobs(DesktopJobBatch(jobs=[
@@ -146,13 +181,18 @@ def test_the_panel_shows_work_in_progress_not_a_log(live_db, seed):
         report(project, "job-4", DesktopJobPhase.cancelled),
     ]), live_db, owner)
 
-    active = jobs.list_project_jobs(project.id, False, live_db, owner)
-    assert [row.phase for row in active] == [DesktopJobPhase.uploading]
-
-    everything = jobs.list_project_jobs(project.id, True, live_db, owner)
-    assert len(everything) == 4
-    assert [row.error for row in everything if row.phase == DesktopJobPhase.failed] == [
+    listed = jobs.list_my_jobs(live_db, owner)
+    assert sorted(row.phase.value for row in listed) == ["cancelled", "failed", "uploading"]
+    assert [row.error for row in listed if row.phase == DesktopJobPhase.failed] == [
         "No hay espacio en disco."]
+
+
+def test_a_deleted_project_drops_out_of_the_panel(live_db, seed):
+    owner = seed.user()
+    project = seed.project(owner)
+    jobs.report_jobs(DesktopJobBatch(jobs=[report(project, "job-1")]), live_db, owner)
+    seed.trash(project)
+    assert jobs.list_my_jobs(live_db, owner) == []
 
 
 def test_a_job_that_stopped_reporting_is_interrupted(live_db, seed):
@@ -163,10 +203,10 @@ def test_a_job_that_stopped_reporting_is_interrupted(live_db, seed):
     project = seed.project(owner)
     jobs.report_jobs(DesktopJobBatch(jobs=[
         report(project, "job-1", DesktopJobPhase.converting, percent=40),
-        report(project, "job-2", DesktopJobPhase.done),
+        report(project, "job-2", DesktopJobPhase.failed),
     ]), live_db, owner)
 
-    fresh = jobs.list_project_jobs(project.id, True, live_db, owner)
+    fresh = jobs.list_my_jobs(live_db, owner)
     assert all(not row.is_stalled for row in fresh), "un informe recién recibido está vivo"
 
     stale = datetime.now(timezone.utc) - jobs.STALLED_AFTER - timedelta(seconds=1)
@@ -174,10 +214,9 @@ def test_a_job_that_stopped_reporting_is_interrupted(live_db, seed):
         row.updated_at = stale
     live_db.flush()
 
-    after = {row.phase: row.is_stalled for row in
-             jobs.list_project_jobs(project.id, True, live_db, owner)}
+    after = {row.phase: row.is_stalled for row in jobs.list_my_jobs(live_db, owner)}
     assert after[DesktopJobPhase.converting] is True
-    assert after[DesktopJobPhase.done] is False, "un trabajo terminado no se interrumpe"
+    assert after[DesktopJobPhase.failed] is False, "un trabajo terminado no se interrumpe"
 
 
 def test_each_report_keeps_the_job_alive(live_db, seed):
@@ -191,7 +230,7 @@ def test_each_report_keeps_the_job_alive(live_db, seed):
     row = live_db.query(DesktopJob).one()
     row.updated_at = datetime.now(timezone.utc) - jobs.STALLED_AFTER - timedelta(seconds=1)
     live_db.flush()
-    assert jobs.list_project_jobs(project.id, False, live_db, owner)[0].is_stalled is True
+    assert jobs.list_my_jobs(live_db, owner)[0].is_stalled is True
 
     identical = jobs.report_jobs(DesktopJobBatch(jobs=[report(project, "job-1", percent=40)]),
                                  live_db, owner)
@@ -204,7 +243,7 @@ def test_old_finished_rows_are_swept_on_read(live_db, seed):
     owner = seed.user()
     project = seed.project(owner)
     jobs.report_jobs(DesktopJobBatch(jobs=[
-        report(project, "job-1", DesktopJobPhase.done),
+        report(project, "job-1", DesktopJobPhase.failed),
         report(project, "job-2", DesktopJobPhase.converting),
     ]), live_db, owner)
 
@@ -213,7 +252,7 @@ def test_old_finished_rows_are_swept_on_read(live_db, seed):
         row.updated_at = old
     live_db.flush()
 
-    remaining = jobs.list_project_jobs(project.id, True, live_db, owner)
+    remaining = jobs.list_my_jobs(live_db, owner)
     assert [row.phase for row in remaining] == [DesktopJobPhase.converting]
     assert live_db.query(DesktopJob).count() == 1, "la fila vieja se borró, no solo se ocultó"
 

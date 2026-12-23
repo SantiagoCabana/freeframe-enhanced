@@ -58,6 +58,7 @@ const config: Config = {
         'scale-in': 'scale-in 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
         'shimmer': 'shimmer 2s linear infinite',
         'pulse-soft': 'pulse-soft 2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+        'upload-rise': 'upload-rise 1.4s ease-in-out infinite',
       },
       keyframes: {
         'fade-in': {
@@ -91,6 +92,10 @@ const config: Config = {
         'pulse-soft': {
           '0%, 100%': { opacity: '1' },
           '50%': { opacity: '0.6' },
+        },
+        'upload-rise': {
+          '0%, 100%': { transform: 'translateY(1px)', opacity: '1' },
+          '50%': { transform: 'translateY(-2px)', opacity: '0.7' },
         },
       },
       transitionTimingFunction: {

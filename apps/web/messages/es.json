@@ -51,6 +51,9 @@
     "desktopJobsStalledHint": "El equipo dejó de informar. Puede que la aplicación se haya cerrado.",
     "desktopJobsBy": "por {name}",
     "desktopJobsRemaining": "faltan {time}",
+    "desktopJobsFailed": "Falló",
+    "desktopJobsCancelled": "Cancelado",
+    "desktopJobsApp": "App",
     "menu": "Menú de {name}", "select": "Seleccionar {name}", "deselect": "Deseleccionar {name}", "download": "Descargar", "copyAssetUrl": "Copiar enlace interno", "rename": "Renombrar", "delete": "Eliminar", "createShareLink": "Crear enlace compartido"
   },
   "navigation": {

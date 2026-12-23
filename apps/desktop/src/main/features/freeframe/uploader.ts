@@ -542,9 +542,10 @@ async function uploadHlsFolder({
     // haber reintento: al cancelar, para no dejar la version colgada en
     // "subiendo" para siempre.
     //
-    // Una pausa y un fallo reintentable dejan la version viva a proposito. Si
-    // nadie vuelve, no queda huerfana: el barrido del servidor recoge las
-    // versiones sin actividad y el asset sin publicar nunca llega al espectador.
+    // Una pausa, cerrar la app y un fallo reintentable dejan la version viva a
+    // proposito. Si despues se cancela el trabajo o se quita de la lista, la
+    // cola la descarta en el servidor (`discardVersion`): no hay barrido que
+    // la recoja, asi que nadie mas lo haria.
     const message = error instanceof Error ? error.message : String(error);
     const cancelled = control.cancelled || message === 'cancelled';
 

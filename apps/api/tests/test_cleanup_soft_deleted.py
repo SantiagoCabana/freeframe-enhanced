@@ -434,6 +434,7 @@ def test_gc_covers_all_inbound_fks_to_purged_tables():
         ("project_members", "project_id"), ("activity_logs", "project_id"),
         ("desktop_jobs", "project_id"),
         # -> folders.id
+        ("desktop_jobs", "folder_id"),
         ("assets", "folder_id"), ("share_links", "folder_id"), ("share_link_items", "folder_id"),
         ("asset_shares", "folder_id"), ("folders", "parent_id"),
         # -> assets.id

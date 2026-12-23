@@ -2,21 +2,20 @@
  * Ciclo de vida de la vista: carga, entrada y salida.
  */
 
-import { emptyState } from '../../../core/dom.js';
 import { closeFloatingMenu } from '../../../core/floating-menu.js';
-import { closeAccountMenu, renderAccount, toggleLoginForm } from './account.js';
+import { closeAccountMenu, renderAccount, showLoginScreen } from './account.js';
 import { report } from './actions.js';
 import { loadAssetView } from './asset-detail.js';
 import { renderBreadcrumbs } from './breadcrumbs.js';
 import { ACCOUNT_TTL_MS, cachedRead, folderTreeReads, folderTreeRevisions, folderTrees, invalidateContent, pendingReads } from './cache.js';
-import { barNode, folderMenuBtn, newFolderBtn, newProjectBtn, orphansBtn, refreshBtn, toolbarNode, uploadBtn } from './dom-refs.js';
+import { barNode, folderMenuBtn, newFolderBtn, newProjectBtn, refreshBtn, toolbarNode, uploadBtn } from './dom-refs.js';
 import { clearInternalDrag, hideOverlay, renderUploadHint } from './drag-drop.js';
 import { restoreNavigation } from './navigation-store.js';
 import { loadPreferences } from './preferences.js';
 import { applySidebarVisibility, renderSidebarControls, renderTree } from './sidebar-tree.js';
 import { account, accountCheckedAt, bumpLoadGeneration, currentAsset, currentFolderId, disposePlayer, loadGeneration, navigationRestored, projectId, projects, setAccount, setAccountCheckedAt, setCurrentListing, setDisposePlayer, setNavigationRestored, setProjects, view } from './state.js';
 import { loadTrashView } from './trash.js';
-import { loadFolderView, loadProjectsView, replaceGrid, showGrid } from './views.js';
+import { loadFolderView, loadProjectsView, showGrid } from './views.js';
 
 export async function load({ force = false }: { force?: boolean } = {}): Promise<void> {
   const generation = bumpLoadGeneration();
@@ -35,7 +34,7 @@ export async function load({ force = false }: { force?: boolean } = {}): Promise
     renderTree();
     showGrid();
     report('');
-    replaceGrid(emptyState('Conéctate a FreeFrame para ver tu biblioteca.'), true);
+    showLoginScreen(true);
     return;
   }
 
@@ -57,7 +56,6 @@ export async function load({ force = false }: { force?: boolean } = {}): Promise
     uploadBtn.hidden = !insideProject || view === 'trash' || view === 'asset';
     // Liberar espacio vive en la Papelera: es donde el usuario va cuando se
     // pregunta que esta ocupando sitio.
-    orphansBtn.hidden = view !== 'trash';
     folderMenuBtn.hidden = view !== 'folder' || !currentFolderId;
     refreshBtn.hidden = view === 'folder' && Boolean(currentFolderId);
     refreshBtn.textContent = '↻';
@@ -142,5 +140,4 @@ function resetTransientState(): void {
 
 export function onHide(): void {
   resetTransientState();
-  toggleLoginForm(false);
 }

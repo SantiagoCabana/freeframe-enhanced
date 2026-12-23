@@ -2,14 +2,12 @@
  * Papelera y purga definitiva.
  */
 
-import type { AssetSummary, FolderSummary, IpcResult, OrphanScanResult } from '../../../../shared/contracts/index.js';
+import type { AssetSummary, FolderSummary, IpcResult } from '../../../../shared/contracts/index.js';
 import { emptyState } from '../../../core/dom.js';
-import { formatSize } from '../../../core/format.js';
 import { icon } from '../../../core/icons.js';
 import { confirmDialog } from '../../../core/prompt-dialog.js';
 import { report } from './actions.js';
 import { cachedRead, invalidateContent, viewCache } from './cache.js';
-import { orphansBtn } from './dom-refs.js';
 import { buildEntry } from './entries.js';
 import { load } from './lifecycle.js';
 import { reloadProjectTree } from './sidebar-tree.js';
@@ -87,7 +85,39 @@ export function renderTrashView(data: TrashData): void {
 }
 
 /**
- * Borrado definitivo de un video que ya esta en la papelera. El sidecar es
+ * Motivo legible de una purga rechazada.
+ *
+ * El servidor responde en ingles y con frases de API; aqui se dice que paso y
+ * que puede hacer el usuario. Lo que ya no esta en la papelera se refresca
+ * aparte: lo normal es que otro equipo lo haya borrado o restaurado antes.
+ */
+function purgeError(error: string | null | undefined): string {
+  const text = String(error || '');
+  if (/not in the trash|not found/i.test(text)) {
+    return 'Ya no estaba en la papelera: otra persona pudo borrarlo o restaurarlo. Se actualizó la lista.';
+  }
+  if (/owner role required/i.test(text)) return 'Solo el propietario del proyecto puede eliminarlo definitivamente.';
+  if (/requires|not a project member|forbidden/i.test(text)) return 'No tienes permiso para eliminarlo definitivamente.';
+  return text ? `No se pudo eliminar definitivamente: ${text}` : 'No se pudo eliminar definitivamente.';
+}
+
+/** "12 archivos", y un aviso si alguno no se pudo borrar del almacenamiento. */
+function purgedFiles(removed: number, failed: number): string {
+  const files = `${removed} ${removed === 1 ? 'archivo' : 'archivos'}`;
+  return failed ? `${files}; ${failed} no se pudieron borrar del almacenamiento` : files;
+}
+
+async function refreshAfterFailedPurge(error: string | null | undefined): Promise<void> {
+  report(purgeError(error));
+  if (/not in the trash|not found/i.test(String(error || ''))) {
+    invalidateContent('trash:global');
+    await load({ force: true });
+    report(purgeError(error));
+  }
+}
+
+/**
+ * Borrado definitivo de un video que ya esta en la papelera. El servidor es
  * quien decide que claves borrar: aqui solo se pide y se refresca la vista.
  */
 export async function purgeAsset(name: string, assetId: string): Promise<void> {
@@ -100,16 +130,17 @@ export async function purgeAsset(name: string, assetId: string): Promise<void> {
   if (!ok) return;
 
   const response = await window.api.freeframe.purgeAsset(assetId);
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { await refreshAfterFailedPurge(response.error); return; }
 
   const removed = response.data?.deletedObjects || 0;
+  const failed = response.data?.failedObjects || 0;
   const cached = viewCache.get('trash:global');
   if (cached && !Array.isArray(cached) && 'assets' in cached) {
     const trash = cached as TrashData;
     trash.assets = trash.assets.filter((asset) => asset.id !== assetId);
     renderTrashView(trash);
   }
-  report(`"${name}" eliminado definitivamente (${removed} ${removed === 1 ? 'archivo' : 'archivos'}).`);
+  report(`"${name}" eliminado definitivamente (${purgedFiles(removed, failed)}).`);
   invalidateContent('trash:global');
   invalidateContent(`asset:${assetId}`);
   await load({ force: true });
@@ -135,10 +166,11 @@ export async function purgeFolder(name: string, folderId: string): Promise<void>
   if (!ok) return;
 
   const response = await window.api.freeframe.purgeFolder(folderId);
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { await refreshAfterFailedPurge(response.error); return; }
 
   const assets = response.data?.deletedAssets || 0;
   const removed = response.data?.deletedObjects || 0;
+  const failed = response.data?.failedObjects || 0;
   const cached = viewCache.get('trash:global');
   if (cached && !Array.isArray(cached) && 'folders' in cached) {
     const trash = cached as TrashData;
@@ -146,95 +178,12 @@ export async function purgeFolder(name: string, folderId: string): Promise<void>
     renderTrashView(trash);
   }
   const detail = assets
-    ? `${assets} ${assets === 1 ? 'video' : 'videos'} · ${removed} ${removed === 1 ? 'archivo' : 'archivos'}`
+    ? `${assets} ${assets === 1 ? 'video' : 'videos'} · ${purgedFiles(removed, failed)}`
     : 'estaba vacía';
   report(`"${name}" eliminada definitivamente (${detail}).`);
   invalidateContent('trash:global');
   await load({ force: true });
 }
-
-/**
- * Busca y borra archivos sueltos del almacenamiento.
- *
- * Una subida que se corta a medias (cierre de la aplicacion, corte de red)
- * deja segmentos ya escritos en el bucket sin ningun video que los reclame.
- * El trabajo real lo hace el sidecar, que es quien tiene las credenciales: de
- * ahi que esto funcione igual desde cualquier equipo.
- */
-async function sweepOrphans(): Promise<void> {
-  const owned = projects.filter((project) => (project.role || 'owner') === 'owner');
-  if (!owned.length) { report('Solo el propietario de un proyecto puede liberar espacio.'); return; }
-
-  orphansBtn.disabled = true;
-  try {
-    report('Buscando archivos sueltos…');
-    const scans = await Promise.all(owned.map(async (project) => ({
-      project,
-      response: await window.api.freeframe.scanOrphans(project.id)
-    })));
-
-    const found = scans.filter((scan) => scan.response.ok && (scan.response.data?.objects || 0) > 0);
-    const failed = scans.filter((scan) => !scan.response.ok).map((scan) => scan.project.name);
-    const partial = failed.length ? ` · No se pudo revisar: ${failed.join(', ')}` : '';
-
-    if (!found.length) {
-      report(`No hay archivos sueltos que borrar${partial}`);
-      return;
-    }
-
-    const total = (pick: (data: OrphanScanResult) => number): number => found.reduce(
-      (sum, scan) => sum + (scan.response.data ? pick(scan.response.data) : 0),
-      0
-    );
-    const objects = total((data) => data.objects);
-    const bytes = total((data) => data.sizeBytes);
-    const size = formatSize(bytes) || 'un tamaño mínimo';
-    const hours = found[0]?.response.data?.minAgeHours || 6;
-
-    // Desglose por origen: el usuario necesita ver que ahi no hay ningun video
-    // suyo antes de aceptar un borrado que no se puede deshacer.
-    const parts: string[] = [];
-    const interrupted = total((data) => data.staleUploadObjects);
-    const aborted = total((data) => data.abortedObjects);
-    const unregistered = total((data) => data.neverRegisteredObjects);
-    if (interrupted) parts.push(`${interrupted} de subidas interrumpidas`);
-    if (aborted) parts.push(`${aborted} de subidas canceladas`);
-    if (unregistered) parts.push(`${unregistered} sin registro en el servidor`);
-    const detail = parts.length ? ` Son ${parts.join(', ')}.` : '';
-
-    const ok = await confirmDialog({
-      title: '¿Borrar los archivos sueltos?',
-      message: `Se encontraron ${objects} ${objects === 1 ? 'archivo' : 'archivos'} de subidas que nunca llegaron `
-        + `a ser un video, con ${size} en total.${detail} No se toca ningún video tuyo: ni los que están en uso `
-        + `ni los que tengas en la papelera, que se borran con su propio botón. `
-        + `Tampoco se toca lo subido en las últimas ${hours} horas, por si hay una subida en curso.`,
-      confirmLabel: 'Borrar y liberar espacio',
-      danger: true
-    });
-    if (!ok) { report(''); return; }
-
-    report('Borrando archivos sueltos…');
-    let deleted = 0;
-    let freed = 0;
-    const errors: string[] = [];
-    for (const scan of found) {
-      const keys = scan.response.data?.keys || [];
-      if (!keys.length) continue;
-      const result = await window.api.freeframe.purgeOrphans(scan.project.id, keys);
-      if (!result.ok) { errors.push(scan.project.name); continue; }
-      deleted += result.data?.deletedObjects || 0;
-      freed += result.data?.sizeBytes || 0;
-    }
-
-    const failedPurge = errors.length ? ` · No se pudo borrar en: ${errors.join(', ')}` : '';
-    const freedLabel = formatSize(freed);
-    report(`Se borraron ${deleted} ${deleted === 1 ? 'archivo' : 'archivos'}`
-      + `${freedLabel ? ` y se liberaron ${freedLabel}` : ''}.${failedPurge}`);
-  } finally {
-    orphansBtn.disabled = false;
-  }
-}
-orphansBtn.addEventListener('click', sweepOrphans);
 
 export async function purgeProject(name: string, ownerId: string): Promise<void> {
   const ok = await confirmDialog({
@@ -245,15 +194,16 @@ export async function purgeProject(name: string, ownerId: string): Promise<void>
   });
   if (!ok) return;
   const response = await window.api.freeframe.purgeProject(ownerId);
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { await refreshAfterFailedPurge(response.error); return; }
   const removed = response.data?.deletedObjects || 0;
+  const failed = response.data?.failedObjects || 0;
   const cached = viewCache.get('trash:global');
   if (cached && !Array.isArray(cached) && 'projects' in cached) {
     const trash = cached as TrashData;
     trash.projects = trash.projects.filter((project) => project.id !== ownerId);
     renderTrashView(trash);
   }
-  report(`"${name}" eliminado definitivamente (${removed} ${removed === 1 ? 'archivo' : 'archivos'}).`);
+  report(`"${name}" eliminado definitivamente (${purgedFiles(removed, failed)}).`);
   invalidateContent('trash:global');
   await load({ force: true });
 }

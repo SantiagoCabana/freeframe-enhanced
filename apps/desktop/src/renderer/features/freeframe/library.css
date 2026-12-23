@@ -885,6 +885,9 @@
   border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: inherit; cursor: pointer;
   transition: transform .15s cubic-bezier(0.4, 0, 0.2, 1), border-color .15s cubic-bezier(0.4, 0, 0.2, 1); }
 .recent-card:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+/* Es un <button>: sin esto heredaba el azul de los botones y el título y la
+   fecha se perdían sobre el fondo. */
+.recent-card:hover:not(:disabled) { background: var(--surface-2); box-shadow: none; }
 .recent-card:focus-visible, .recent-strip:focus-visible { outline: 2px solid var(--border-strong); outline-offset: 2px; }
 .recent-cover { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; background: var(--surface-hover, #30323a); }
 .recent-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

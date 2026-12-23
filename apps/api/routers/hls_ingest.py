@@ -11,6 +11,10 @@ from ..middleware.auth import get_current_user
 from ..models.user import User
 from ..config import settings
 from ..models.project import Project, ProjectMember, ProjectRole
+from ..models.asset import Asset
+from ..models.folder import Folder
+from ..services.permissions import require_project_role
+from ..tasks import cleanup_tasks
 
 router = APIRouter(prefix="/hls-ingest", tags=["hls-ingest"])
 
@@ -46,6 +50,69 @@ def restore_project(project_id: uuid.UUID, db: Session = Depends(get_db),
     project.deleted_at = None
     db.commit()
     return {"id": project.id, "name": project.name, "role": "owner"}
+
+
+def _purge_result(counts: "cleanup_tasks.PurgeCounts") -> dict:
+    return {
+        "deleted_objects": counts.s3_deletes - counts.s3_failures,
+        "failed_objects": counts.s3_failures,
+        "kept_shared_objects": counts.s3_kept_shared,
+        "deleted_assets": counts.assets,
+        "deleted_versions": counts.versions,
+        "deleted_folders": counts.folders,
+        "prefixes": [],
+    }
+
+
+@router.post("/assets/{asset_id}/purge")
+def purge_asset(asset_id: uuid.UUID, db: Session = Depends(get_db),
+                current_user: User = Depends(get_current_user)):
+    """Delete a trashed video for good: its rows and its files in storage.
+
+    Synchronous on purpose. The retention sweep is a worker task, and an
+    instance without a worker would otherwise accept the request and keep the
+    video in the trash forever.
+    """
+    asset = db.query(Asset).filter(Asset.id == asset_id).with_for_update().first()
+    if asset is None or asset.deleted_at is None:
+        raise HTTPException(status_code=404, detail="Video is not in the trash")
+    require_project_role(db, asset.project_id, current_user, ProjectRole.editor)
+    counts = cleanup_tasks.PurgeCounts()
+    cleanup_tasks._purge_asset(db, asset.id, counts)
+    db.commit()
+    return {"asset_id": asset_id, **_purge_result(counts)}
+
+
+@router.post("/folders/{folder_id}/purge")
+def purge_folder(folder_id: uuid.UUID, db: Session = Depends(get_db),
+                 current_user: User = Depends(get_current_user)):
+    """Delete a trashed folder for good, with every folder and video inside it."""
+    folder = db.query(Folder).filter(Folder.id == folder_id).with_for_update().first()
+    if folder is None or folder.deleted_at is None:
+        raise HTTPException(status_code=404, detail="Folder is not in the trash")
+    project_id = folder.project_id
+    require_project_role(db, project_id, current_user, ProjectRole.editor)
+    counts = cleanup_tasks.PurgeCounts()
+    cleanup_tasks._purge_folder(db, folder.id, counts)
+    db.commit()
+    return {"folder_id": folder_id, "project_id": project_id, **_purge_result(counts)}
+
+
+@router.post("/projects/{project_id}/purge")
+def purge_project(project_id: uuid.UUID, db: Session = Depends(get_db),
+                  current_user: User = Depends(get_current_user)):
+    """Delete a trashed project for good. Owners only, as restoring it."""
+    project = db.query(Project).join(ProjectMember, ProjectMember.project_id == Project.id).filter(
+        Project.id == project_id, Project.deleted_at.isnot(None),
+        ProjectMember.user_id == current_user.id, ProjectMember.role == ProjectRole.owner,
+        ProjectMember.deleted_at.is_(None),
+    ).with_for_update(of=Project).first()
+    if project is None:
+        raise HTTPException(status_code=404, detail="Deleted project not found or owner role required")
+    counts = cleanup_tasks.PurgeCounts()
+    cleanup_tasks._purge_project(db, project.id, counts)
+    db.commit()
+    return {"project_id": project_id, **_purge_result(counts)}
 
 
 @router.get("/search")

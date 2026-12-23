@@ -25,7 +25,6 @@ import { withBasePath } from "@/lib/base-path";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/shared/avatar";
 import { AssetGrid } from "@/components/projects/asset-grid";
-import { DesktopJobsPanel } from "@/components/projects/desktop-jobs-panel";
 import { DownloadMenu } from "@/components/shared/download-menu";
 import { downloadAsset, fetchAssetDownloadOptions } from "@/lib/asset-download";
 import { CommentPanel } from "@/components/review/comment-panel";
@@ -618,11 +617,6 @@ export default function ProjectDetailPage() {
               )}
             </div>
           ) : (
-            <>
-            {/* Convertir y subir desde la app de escritorio ocurre en el equipo
-                de quien sube y puede durar horas: sin esto, un vídeo en camino
-                se veía igual que uno que nadie empezó. */}
-            <DesktopJobsPanel projectId={projectId} />
             <AssetGrid
               assets={assets ?? []}
               folders={subfolders ?? []}
@@ -792,7 +786,6 @@ export default function ProjectDetailPage() {
                 </>
               }
             />
-            </>
           )}
         </div>
       </div>

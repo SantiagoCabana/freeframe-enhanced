@@ -99,7 +99,6 @@ export interface FreeFrameStatus {
 }
 
 export interface LoginCredentials {
-  baseUrl: string;
   email: string;
   password: string;
 }

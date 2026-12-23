@@ -128,29 +128,38 @@
         <section class="tab-panel is-active" id="panel-remote"
                  aria-labelledby="tab-remote">
 
-            <div class="modal-backdrop" id="ff-login-modal" role="dialog" aria-modal="true"
-                 aria-labelledby="ff-login-title" hidden>
-              <form class="login-form login-dialog" id="ff-login-form">
-                <header class="logs-header">
-                    <div><h2 id="ff-login-title">Bienvenido a FreeFrame</h2><p>Conéctate a tu espacio de trabajo</p></div>
-                    <button type="button" id="ff-login-close" class="icon-btn" aria-label="Cerrar"></button>
-                </header>
-                <label class="field">
-                    <span>URL de la API</span>
-                    <input type="url" id="ff-server-url" value="https://test2-freeframe-api.practis.pe" autocomplete="url" required>
-                    <small>Usa la dirección HTTPS de un servidor FreeFrame de confianza.</small>
-                </label>
-                <label class="field">
-                    <span>Correo</span>
-                    <input type="email" id="ff-email" autocomplete="username" required>
-                </label>
-                <label class="field">
-                    <span>Contraseña</span>
-                    <input type="password" id="ff-password" autocomplete="current-password" required>
-                </label>
-                <p class="form-error" id="ff-login-error" role="alert" hidden></p>
-                <button type="submit" id="ff-login-btn">Iniciar sesión</button>
-              </form>
+            <!-- Pantalla de acceso: es lo primero que se ve sin sesión. -->
+            <div class="login-screen" id="ff-login-screen" hidden>
+                <div class="login-screen-main">
+                    <div class="login-screen-brand">
+                        <span class="login-screen-mark" aria-hidden="true">
+                            <img src="assets/freeframe-icon.svg" alt="">
+                        </span>
+                        <span>FreeFrame</span>
+                    </div>
+                    <div class="login-screen-body">
+                        <form class="login-form" id="ff-login-form" aria-labelledby="ff-login-title">
+                            <div class="login-form-heading">
+                                <h1 id="ff-login-title">Inicia sesión</h1>
+                                <p>Ingresa con el correo de tu cuenta de FreeFrame.</p>
+                            </div>
+                            <label class="field">
+                                <span>Correo</span>
+                                <input type="email" id="ff-email" autocomplete="username"
+                                       placeholder="nombre@empresa.com" required>
+                            </label>
+                            <label class="field">
+                                <span>Contraseña</span>
+                                <input type="password" id="ff-password" autocomplete="current-password" required>
+                            </label>
+                            <p class="form-error" id="ff-login-error" role="alert" hidden></p>
+                            <button type="submit" id="ff-login-btn">Iniciar sesión</button>
+                        </form>
+                    </div>
+                </div>
+                <div class="login-screen-art" aria-hidden="true">
+                    <img src="assets/freeframe-icon.svg" alt="">
+                </div>
             </div>
 
             <!-- Explorador: barra lateral fija con los proyectos y, a la derecha,
@@ -178,9 +187,6 @@
                                 <button type="button" class="mini-btn" id="remote-new-project">Proyecto</button>
                                 <button type="button" class="mini-btn" id="remote-new-folder">Carpeta nueva</button>
                                 <button type="button" class="mini-btn" id="remote-upload">Subir</button>
-                                <button type="button" class="mini-btn" id="remote-orphans"
-                                        title="Buscar archivos sueltos en el almacenamiento"
-                                        aria-label="Liberar espacio" hidden>Liberar espacio</button>
                                 <button type="button" class="mini-btn toolbar-menu-btn" id="remote-folder-menu"
                                         title="Opciones de la carpeta" aria-label="Opciones de la carpeta" hidden></button>
                                 <button type="button" class="mini-btn toolbar-refresh" id="remote-refresh"

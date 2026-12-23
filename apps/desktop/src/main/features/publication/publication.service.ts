@@ -235,12 +235,16 @@ function cancel(id: string): boolean {
   update(id, { phase: 'cancelled', etaSec: null, pausedFrom: null, versionId: null }, true);
   uploadReport.markCancelled(id);
   if (activePhase === 'converting' && job.filePath) conversionJobs.cancel(job.filePath);
-  if (activePhase === 'uploading' && job.videoId) {
-    const control = freeframeService.active.get(job.videoId);
-    if (control) {
-      control.cancelled = true;
-      control.abort?.();
-    }
+  const control = activePhase === 'uploading' && job.videoId ? freeframeService.active.get(job.videoId) : null;
+  if (control) {
+    // La subida en vuelo descarta su version al cortarse.
+    control.cancelled = true;
+    control.abort?.();
+  } else if (job.versionId) {
+    // Pausado, en cola tras un fallo o recuperado tras cerrar la app: no hay
+    // subida viva que limpie, asi que la version abierta se descarta aqui
+    // para no dejar sus segmentos en el bucket.
+    void freeframeService.discardVersion(job.versionId);
   }
   return true;
 }
@@ -330,6 +334,12 @@ function resumeAll(): number {
 }
 
 function clearTerminal(): number {
+  // Un trabajo fallido conserva su version para poder reintentarlo. Si el
+  // usuario lo quita de la lista ya no habra reintento: se descarta en el
+  // servidor para que sus segmentos no queden huerfanos.
+  for (const job of snapshots()) {
+    if (job.phase === 'error' && job.versionId) void freeframeService.discardVersion(job.versionId);
+  }
   const cleared = repo.clearTerminal();
   broadcast(true);
   return cleared;
@@ -366,7 +376,8 @@ async function shutdown(): Promise<void> {
     jobHeartbeat.stop();
     try { repo.prepareForShutdown(); } catch { /* La base puede no haber abierto. */ }
     conversionJobs.cancelAll();
-    freeframeService.cancelAll();
+    // Cerrar pausa: la subida sigue al volver a abrir la app.
+    freeframeService.pauseAll();
     await (processing ?? Promise.resolve());
   })();
   return shutdownPromise;

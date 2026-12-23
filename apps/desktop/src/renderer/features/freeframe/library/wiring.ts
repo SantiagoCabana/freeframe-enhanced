@@ -11,11 +11,11 @@ import { askText } from '../../../core/prompt-dialog.js';
 import { enqueueFiles, onPublicationQueue } from '../../../core/publication-queue.js';
 import { SIDEBAR_OVERLAY_QUERY } from '../sidebar-controls.js';
 import type { ViewFilter, ViewSort } from '../uploads-model.js';
-import { closeAccountMenu, doLogin, toggleLoginForm } from './account.js';
+import { closeAccountMenu, doLogin } from './account.js';
 import { createFolderAt, favoriteAction, report, trashCurrentFolder } from './actions.js';
 import { expanded, invalidateContent, invalidateProjectContent } from './cache.js';
 import { refreshRecent } from './recent.js';
-import { accountMenu, accountTrigger, filterSelect, folderMenuBtn, gridNode, loginCloseBtn, loginForm, loginModal, newFolderBtn, newProjectBtn, panelNode, refreshBtn, sidebarNewProjectBtn, sidebarNode, sidebarToggleBtn, sortSelect, uploadBtn, viewGridBtn, viewListBtn } from './dom-refs.js';
+import { accountMenu, accountTrigger, filterSelect, folderMenuBtn, gridNode, loginForm, newFolderBtn, newProjectBtn, panelNode, refreshBtn, sidebarNewProjectBtn, sidebarNode, sidebarToggleBtn, sortSelect, uploadBtn, viewGridBtn, viewListBtn } from './dom-refs.js';
 import { load } from './lifecycle.js';
 import { enterProject, goRoot } from './navigate.js';
 import { saveNavigation } from './navigation-store.js';
@@ -30,10 +30,6 @@ import { renderCurrentListing } from './views.js';
 // -------------------------------------------------------------------------
 
 loginForm.addEventListener('submit', doLogin);
-loginCloseBtn.addEventListener('click', () => toggleLoginForm(false));
-loginModal.addEventListener('click', (event) => {
-  if (event.target === loginModal) toggleLoginForm(false);
-});
 accountTrigger.addEventListener('click', (event) => {
   event.stopPropagation();
   const show = accountMenu.hidden;
@@ -46,7 +42,6 @@ accountTrigger.addEventListener('click', (event) => {
 registerDropdown('account', closeAccountMenu);
 accountMenu.addEventListener('click', (event) => event.stopPropagation());
 document.addEventListener('click', () => closeAccountMenu());
-loginCloseBtn.replaceChildren(icon('close'));
 sidebarNewProjectBtn.replaceChildren(icon('plus'));
 refreshBtn.replaceChildren(icon('refresh'));
 async function refreshCurrentView(): Promise<void> {

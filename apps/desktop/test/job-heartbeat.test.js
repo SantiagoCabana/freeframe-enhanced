@@ -67,11 +67,13 @@ function job(overrides) {
   // --- El informe describe la cola tal y como esta --------------------------
 
   const report = heartbeat.buildReport([
-    job({ id: 'a', phase: 'uploading', percent: 80, versionId: 'v-9', options: { projectId: 'p-1', assetId: 'a-9' } }),
+    job({ id: 'a', phase: 'uploading', percent: 80, versionId: 'v-9', options: { projectId: 'p-1', folderId: 'f-3', assetId: 'a-9' } }),
     job({ id: 'b', phase: 'error', error: 'No hay espacio en disco.' })
   ]);
   check('cada trabajo viaja con su identificador local', report.map((r) => r.client_job_id).join(',') === 'a,b');
   check('la fase de subida se informa tal cual', report[0].phase === 'uploading');
+  check('la carpeta de destino viaja para que la web diga dónde se sube; sin ella es la raíz',
+    report[0].folder_id === 'f-3' && report[1].folder_id === null);
   check('el video reservado viaja para poder enlazarlo', report[0].asset_id === 'a-9' && report[0].version_id === 'v-9');
   check('un fallo se informa como tal, con su motivo',
     report[1].phase === 'failed' && report[1].error === 'No hay espacio en disco.');

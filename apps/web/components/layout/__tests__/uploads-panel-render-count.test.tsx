@@ -31,7 +31,7 @@ vi.mock('@/lib/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api')>()),
   api: { post: vi.fn(), get: vi.fn(), patch: vi.fn() },
 }))
-vi.mock('swr', () => ({ mutate: vi.fn() }))
+vi.mock('swr', () => ({ default: () => ({ data: undefined }), mutate: vi.fn() }))
 
 const dialogRenders = vi.fn()
 vi.mock('@/components/ui/confirm-dialog', () => ({
@@ -44,7 +44,7 @@ vi.mock('@/components/ui/confirm-dialog', () => ({
 // The panel's own renders, counted by the one `cn` call only it makes: the
 // classes of its container. Every test checks the mount made exactly one, so a
 // change to those classes fails loudly here rather than counting nothing.
-const PANEL_CLASSES = 'fixed left-safe top-0 z-50 h-dvh w-[380px]'
+const PANEL_CLASSES = 'fixed left-safe top-0 z-50 h-dvh w-[min(380px,calc(100vw-52px))]'
 const panelRenders = vi.fn()
 vi.mock('@/lib/utils', async (orig) => {
   const actual = await orig<typeof import('@/lib/utils')>()
@@ -307,16 +307,16 @@ describe('"N minutes ago" on completed rows', () => {
     ]
   }
 
-  function openOnAll(files: UploadFile[]) {
+  function openOnComplete(files: UploadFile[]) {
     const view = openPanelWith(files)
-    act(() => screen.getByRole('button', { name: /^All/ }).click())
+    act(() => screen.getByRole('button', { name: /^Complete/ }).click())
     panelRenders.mockClear()
     dialogRenders.mockClear()
     return view
   }
 
   it('moves on by itself as the minutes pass', () => {
-    openOnAll(completedAndMoving())
+    openOnComplete(completedAndMoving())
     expect(screen.getByText('5 minutes ago')).toBeInTheDocument()
     expect(screen.getByText('2 minutes ago')).toBeInTheDocument()
 
@@ -327,7 +327,7 @@ describe('"N minutes ago" on completed rows', () => {
   })
 
   it('a tick re-renders the text alone: not the panel, and no row', () => {
-    openOnAll(completedAndMoving())
+    openOnComplete(completedAndMoving())
 
     act(() => vi.advanceTimersByTime(60_000))
 
@@ -339,7 +339,7 @@ describe('"N minutes ago" on completed rows', () => {
   it('leaves no timer running once nothing shows the time', () => {
     const files = completedAndMoving()
     const before = vi.getTimerCount()
-    const view = openOnAll(files)
+    const view = openOnComplete(files)
     // Opening the panel sets a short one-off timer besides the clock;
     // a second lets them run out, and is far short of a tick.
     act(() => vi.advanceTimersByTime(1000))

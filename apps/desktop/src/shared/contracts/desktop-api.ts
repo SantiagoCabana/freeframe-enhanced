@@ -7,7 +7,7 @@ import type { IpcResult, VideoId } from './common.js';
 import type { ConversionBatchEvent, ConversionBatchState, ConversionJobSnapshot, ConversionProbe, ConversionProgress, ConversionWaiting, ConvertResult } from './convert.js';
 import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectSummary, RecentVideoSummary, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
 import type { PublicationJobInput, PublicationJobSnapshot } from './publication.js';
-import type { AssetPurgeResult, FolderPurgeResult, OrphanPurgeResult, OrphanScanResult, ProjectPurgeResult } from './purge.js';
+import type { AssetPurgeResult, FolderPurgeResult, ProjectPurgeResult } from './purge.js';
 import type { ShareOptions, ShareSummary, ShareTargetType } from './shares.js';
 import type { UpdateStatus } from './updates.js';
 import type { UploadError, UploadOptions, UploadProgress, UploadResult, UploadRow } from './uploads.js';
@@ -124,8 +124,6 @@ export interface FreeFrameApi {
   restoreFolder(folderId: string): Promise<IpcResult<FolderSummary>>;
   purgeAsset(assetId: string): Promise<IpcResult<AssetPurgeResult>>;
   purgeFolder(folderId: string): Promise<IpcResult<FolderPurgeResult>>;
-  scanOrphans(projectId: string): Promise<IpcResult<OrphanScanResult>>;
-  purgeOrphans(projectId: string, keys: string[]): Promise<IpcResult<OrphanPurgeResult>>;
   shareLinks(projectId: string, search?: string): Promise<IpcResult<ShareSummary[]>>;
   assetShares(assetId: string): Promise<IpcResult<ShareSummary[]>>;
   shareDetails(token: string): Promise<IpcResult<ShareSummary>>;

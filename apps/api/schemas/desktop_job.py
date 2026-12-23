@@ -13,6 +13,7 @@ class DesktopJobReport(BaseModel):
 
     client_job_id: Annotated[str, Field(min_length=1, max_length=120)]
     project_id: uuid.UUID
+    folder_id: uuid.UUID | None = None
     label: Annotated[str, Field(min_length=1, max_length=255)]
     phase: DesktopJobPhase
     percent: Annotated[float | None, Field(ge=0, le=100)] = None
@@ -45,6 +46,9 @@ class DesktopJobBatch(BaseModel):
 class DesktopJobResponse(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
+    project_name: str = ""
+    folder_id: Optional[uuid.UUID] = None
+    folder_name: Optional[str] = None
     user_id: uuid.UUID
     user_name: str
     label: str
