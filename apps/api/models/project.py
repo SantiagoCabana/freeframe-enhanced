@@ -42,3 +42,8 @@ class ProjectMember(Base):
     invited_by: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     invited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set when the membership exists only because the user is an admin
+    # (services/workspace.py), so taking the admin role away removes it.
+    admin_grant: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    # The role an admin grant raised to owner, restored when the grant goes.
+    role_before_admin: Mapped[Optional[ProjectRole]] = mapped_column(Enum(ProjectRole), nullable=True)

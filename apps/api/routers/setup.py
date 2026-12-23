@@ -11,6 +11,7 @@ from ..models.user import User, UserStatus
 from ..services.auth_service import hash_password, create_access_token, create_refresh_token, get_email_owner
 from ..schemas.auth import NewPassword, NewUserEmail, TokenResponse
 from ..middleware.rate_limit import rate_limit
+from ..services import workspace
 
 router = APIRouter(prefix="/setup", tags=["setup"])
 
@@ -90,6 +91,8 @@ def create_superadmin(body: CreateSuperAdminRequest, db: Session = Depends(get_d
         email_verified=True,  # Skip verification for initial setup
     )
     db.add(user)
+    db.flush()
+    workspace.grant_admin(db, user)
     db.commit()
     db.refresh(user)
     
