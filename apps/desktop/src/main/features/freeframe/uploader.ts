@@ -21,6 +21,7 @@ const fs = require('fs');
 const path = require('path');
 
 const api = require('./api');
+const { createSlots } = require('../../core/slots');
 
 interface UploadFile {
   path: string;
@@ -131,6 +132,15 @@ interface IngestHandle {
 // Ajustado a una conexion domestica: mas hilos no suben el caudal total y si
 // aumentan los timeouts.
 const CONCURRENCY = 6;
+
+/**
+ * Tope de PUT simultaneos entre TODAS las subidas. Con varios videos subiendo
+ * a la vez cada uno conserva sus trabajadores, pero la conexion se reparte:
+ * sin este cupo comun, tres subidas abririan dieciocho conexiones y todas
+ * irian mas lentas que de a una.
+ */
+const GLOBAL_PUT_LIMIT = 6;
+const putSlots = createSlots(GLOBAL_PUT_LIMIT);
 
 // El endpoint acepta hasta 500 por lote.
 const PRESIGN_BATCH_SIZE = 400;
@@ -441,15 +451,18 @@ async function putWithRetry(
   signedAt = Date.now()
 ): Promise<void> {
   checkpoint(ctx.control);
+  // El cupo se pide en cada intento y se suelta al terminarlo: una subida que
+  // espera a que vuelva la red no retiene conexiones que otra podria usar.
+  const send = (to: UploadTarget) => putSlots.run(() => putFile(to, file, ctx.control.signal), ctx.control.signal);
   try {
-    await withReconnect(() => putFile(target, file, ctx.control.signal), ctx);
+    await withReconnect(() => send(target), ctx);
   } catch (error) {
     const expired = error instanceof UploadHttpError && error.status === 403
       && resign && Date.now() - signedAt > RESIGN_AFTER_MS;
     if (!expired) throw error;
     const fresh = await resign();
     if (!fresh) throw error;
-    await withReconnect(() => putFile(fresh, file, ctx.control.signal), ctx);
+    await withReconnect(() => send(fresh), ctx);
   }
 }
 
@@ -718,6 +731,8 @@ async function uploadHlsFolder({
 
 module.exports = {
   CONCURRENCY,
+  GLOBAL_PUT_LIMIT,
+  putSlots,
   PRESIGN_BATCH_SIZE,
   MAX_ATTEMPTS,
   MAX_FILE_BYTES,

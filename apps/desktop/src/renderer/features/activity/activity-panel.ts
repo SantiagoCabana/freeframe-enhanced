@@ -150,11 +150,15 @@ function updateJobRow(nodes: ActivityRowNodes, job: PublicationJob): void {
   nodes.name.textContent = job.label;
   nodes.name.title = job.filePath || job.label;
   const percent = typeof job.percent === 'number' ? ` ${Math.round(job.percent)}%` : '';
-  const eta = job.phase === 'converting' && !download ? formatEta(job.etaSec ?? null) : '';
   nodes.state.replaceChildren();
   // Sin red la subida no falla: espera y reintenta sola. Se dice asi, en vez
   // de dejar un porcentaje congelado que parece un cuelgue.
   const reconnecting = Boolean(job.reconnecting) && job.phase === 'uploading';
+  // La subida estima su tiempo con la velocidad de los ultimos segundos; sin
+  // red no hay velocidad que medir, asi que no se promete ningun tiempo.
+  const timed = job.phase === 'converting' || (job.phase === 'uploading' && !reconnecting);
+  const remaining = timed && !download ? formatEta(job.etaSec ?? null) : '';
+  const eta = remaining ? `faltan ${remaining}` : '';
   nodes.row.classList.toggle('activity-reconnecting', reconnecting);
   if (reconnecting
     || (['queued', 'converting', 'uploading'].includes(job.phase) && typeof job.percent !== 'number')) {

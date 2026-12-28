@@ -39,18 +39,37 @@ async function run() {
   delete require.cache[apiPath];
   const api = require(apiPath);
 
-  const config = require('../dist/main/core/config');
-  assert.strictEqual(config.FREEFRAME_API_URL, 'https://test2-freeframe-api.example.test');
-  assert.strictEqual(config.FREEFRAME_INGEST_URL, config.FREEFRAME_API_URL);
-  assert.strictEqual(config.FREEFRAME_WEB_URL, 'https://test2-freeframe.example.test');
+  // La app ya no trae ningun servidor de fabrica: se elige en Herramientas.
+  assert.throws(() => require('../dist/main/core/config'), /Cannot find module/);
   assert.strictEqual(api.validateServerUrl(' https://example.test/api/ '), 'https://example.test/api');
   for (const value of ['http://example.test', 'https://user:pass@example.test', 'https://example.test/?token=x', 'not a url']) {
     assert.throws(() => api.validateServerUrl(value), /URL|HTTPS/);
   }
   global.fetch = async () => response(503, { detail: 'disabled' });
-  assert.strictEqual((await api.checkIngestEndpoint(config.FREEFRAME_INGEST_URL)).available, false);
+  assert.strictEqual((await api.checkIngestEndpoint('https://api.example.test')).available, false);
   global.fetch = async () => response(401, { detail: 'unauthorized' });
-  assert.strictEqual((await api.checkIngestEndpoint(config.FREEFRAME_INGEST_URL)).available, true);
+  assert.strictEqual((await api.checkIngestEndpoint('https://api.example.test')).available, true);
+
+  // «Probar y guardar» solo acepta un servidor que se presenta como FreeFrame.
+  let probed = null;
+  global.fetch = async (url, options) => {
+    probed = { url: String(url), options };
+    return response(200, { name: 'FreeFrame', web_url: 'https://web.example.test' });
+  };
+  assert.deepStrictEqual(await api.probeServer(' https://api.example.test/ '),
+    { apiUrl: 'https://api.example.test', webUrl: 'https://web.example.test' });
+  assert.strictEqual(probed.url, 'https://api.example.test/hls-ingest/desktop-server');
+  assert.strictEqual(probed.options.redirect, 'manual', 'no sigue redirecciones a otro host');
+  global.fetch = async () => response(200, { name: 'Otra cosa' });
+  await assert.rejects(api.probeServer('https://api.example.test'), /no es un servidor de FreeFrame/);
+  global.fetch = async () => response(404, { detail: 'Not Found' });
+  await assert.rejects(api.probeServer('https://api.example.test'), /no es un servidor de FreeFrame/);
+  global.fetch = async () => { throw new TypeError('fetch failed'); };
+  await assert.rejects(api.probeServer('https://api.example.test'), /No se pudo conectar/);
+  global.fetch = async () => response(200, { name: 'FreeFrame', web_url: 'javascript:alert(1)' });
+  assert.strictEqual((await api.probeServer('https://api.example.test')).webUrl, null,
+    'una dirección web rara no se guarda');
+  await assert.rejects(api.probeServer('http://api.example.test'), /HTTPS/);
 
   global.fetch = async () => response(200, { access_token: 'a', refresh_token: 'r' });
   assert.deepStrictEqual(await api.login('https://api.example/', 'a@b.test', 'secret'), {

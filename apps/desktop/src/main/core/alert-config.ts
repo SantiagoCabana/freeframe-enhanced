@@ -3,10 +3,15 @@
 const fs = require('fs');
 const path = require('path');
 const { app, safeStorage } = require('electron');
-const { FREEFRAME_INGEST_URL } = require('./config');
+const serverConfig = require('./server-config');
 
 const FILE_NAME = 'critical-alert-relay.bin';
-const DEFAULT_URL = `${FREEFRAME_INGEST_URL}/alerts/critical`;
+
+/** El intermediario por defecto vive en el servidor configurado; sin el no hay. */
+function defaultUrl(): string {
+  const base = serverConfig.apiUrl();
+  return base ? `${base}/alerts/critical` : '';
+}
 
 interface AlertRelayConfig {
   url: string;
@@ -30,7 +35,8 @@ function encryptionAvailable() {
 }
 
 function validateUrl(value: unknown): string {
-  const url = String(value || DEFAULT_URL).trim();
+  const url = String(value || defaultUrl()).trim();
+  if (!url) throw new Error('Configura el servidor de FreeFrame antes de activar las alertas.');
   if (!/^https:\/\//i.test(url)) throw new Error('La URL del intermediario debe usar HTTPS.');
   return url;
 }
@@ -49,11 +55,11 @@ function status() {
   return {
     configured: Boolean(current),
     encryptionAvailable: encryptionAvailable(),
-    url: current ? current.url : DEFAULT_URL
+    url: current ? current.url : (defaultUrl() || null)
   };
 }
 
-function save({ url = DEFAULT_URL, token }: SaveAlertRelayConfig = {}) {
+function save({ url, token }: SaveAlertRelayConfig = {}) {
   if (!encryptionAvailable()) throw new Error('El sistema no ofrece almacenamiento seguro para guardar el token.');
   const normalizedToken = String(token || '').trim();
   if (normalizedToken.length < 32) throw new Error('El token debe tener al menos 32 caracteres.');
@@ -70,4 +76,4 @@ function clear() {
   return status();
 }
 
-module.exports = { load, status, save, clear, DEFAULT_URL, FILE_NAME };
+module.exports = { load, status, save, clear, defaultUrl, FILE_NAME };

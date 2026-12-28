@@ -87,6 +87,16 @@ body.is-signed-out .app-shell-actions {
 .login-form .field { gap: 8px; font-size: 0.85rem; color: var(--text); }
 .login-form .field input { padding: 11px 12px; }
 .login-form button[type="submit"] { min-height: 44px; font-weight: 700; }
+.login-server-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+.login-server-hint[hidden] { display: none; }
 
 .field {
   display: flex;

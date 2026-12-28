@@ -11,7 +11,7 @@ import { askText } from '../../../core/prompt-dialog.js';
 import { enqueueFiles, onPublicationQueue } from '../../../core/publication-queue.js';
 import { SIDEBAR_OVERLAY_QUERY } from '../sidebar-controls.js';
 import type { ViewFilter, ViewSort } from '../uploads-model.js';
-import { closeAccountMenu, doLogin } from './account.js';
+import { closeAccountMenu, configureServer, doLogin } from './account.js';
 import { createFolderAt, favoriteAction, report, trashCurrentFolder } from './actions.js';
 import { expanded, invalidateContent, invalidateProjectContent } from './cache.js';
 import { refreshRecent } from './recent.js';
@@ -137,6 +137,8 @@ document.addEventListener('library:open-trash', async () => {
   saveNavigation();
   await load();
 });
+
+document.addEventListener('library:configure-server', () => { void configureServer(); });
 
 document.addEventListener('library:go-home', async () => {
   closeFloatingMenu();

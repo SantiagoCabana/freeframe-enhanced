@@ -50,6 +50,7 @@
                                 data-tab="convert" aria-controls="panel-convert" role="menuitem">Convertir</button>
                         <button type="button" class="shell-menu-item" id="tools-trash" role="menuitem">Papelera</button>
                         <span class="shell-menu-divider"></span>
+                        <button type="button" class="shell-menu-item" id="tools-server" role="menuitem">Configurar servidor</button>
                         <button type="button" class="shell-menu-item" id="logs-btn" role="menuitem">Logs</button>
                     </div>
                 </div>
@@ -151,6 +152,7 @@
                         <span>Contraseña</span>
                         <input type="password" id="ff-password" autocomplete="current-password" required>
                     </label>
+                    <p class="login-server-hint" id="ff-login-server-hint" role="status" hidden>Configura el servidor en Herramientas para iniciar sesión.</p>
                     <p class="form-error" id="ff-login-error" role="alert" hidden></p>
                     <button type="submit" id="ff-login-btn">Iniciar sesión</button>
                 </form>

@@ -5,11 +5,7 @@ const fs = require('fs');
 const api = require('./api');
 const session = require('./session');
 const uploader = require('./uploader');
-const {
-  FREEFRAME_API_URL,
-  FREEFRAME_INGEST_URL,
-  FREEFRAME_WEB_URL
-} = require('../../core/config');
+const serverConfig = require('../../core/server-config');
 const videosRepo = require('../../core/db/videos.repo');
 const uploadsRepo = require('../../core/db/uploads.repo');
 const preferencesRepo = require('../../core/db/preferences.repo');
@@ -66,9 +62,9 @@ function serviceError(caught: unknown): ServiceError {
 /**
  * Subidas a FreeFrame.
  *
- * Se sube de a un video por vez. Paralelizar aca no ayudaria: el cuello de
- * botella es el ancho de banda de salida, que ya se satura con la concurrencia
- * interna del uploader.
+ * La cola sube hasta tres videos a la vez, cada uno con su propio control para
+ * pausar o cancelar. El ancho de banda no se multiplica: el uploader reparte un
+ * tope comun de peticiones entre todas las subidas en curso.
  */
 
 // Subidas activas: videoId -> objeto de control con la bandera de cancelacion.
@@ -226,8 +222,8 @@ async function uploadVideo({ videoId, projectId, folderId, title, assetId, resum
           }
         }
       });
-      const remoteUrl = session.get()?.baseUrl === FREEFRAME_API_URL
-        ? `${FREEFRAME_WEB_URL}/projects/${target}/assets/${result.assetId}` : null;
+      const webUrl = webUrlForSession();
+      const remoteUrl = webUrl ? `${webUrl}/projects/${target}/assets/${result.assetId}` : null;
       uploadsRepo.markDone(publicationId, { ...result, remoteUrl });
       let share: ShareSummary | null = null;
       let shareWarning: string | undefined;
@@ -277,8 +273,31 @@ async function uploadVideo({ videoId, projectId, folderId, title, assetId, resum
     }
 }
 
+/**
+ * Un servidor adoptado de una sesion antigua no sabe aun su web. Se le
+ * pregunta en segundo plano, sin bloquear ni mostrar errores: hasta que
+ * responda, "Abrir en FreeFrame" simplemente no aparece.
+ */
+let learningWeb: Promise<void> | null = null;
+function learnWebUrl(current: { apiUrl: string; webUrl: string | null } | null): void {
+  if (!current || current.webUrl || learningWeb) return;
+  learningWeb = api.probeServer(current.apiUrl)
+    .then((probed: { apiUrl: string; webUrl: string | null }) => {
+      if (probed.webUrl && serverConfig.apiUrl() === probed.apiUrl) serverConfig.save(probed);
+    })
+    .catch(() => { /* se vuelve a intentar en la proxima consulta */ })
+    .finally(() => { learningWeb = null; });
+}
+
 /** Estado de la sesion, validado contra el servidor. */
 async function status() {
+  const configured = server();
+  learnWebUrl(configured);
+  const result = await sessionStatus();
+  return { ...result, server: server() };
+}
+
+async function sessionStatus() {
   let current = session.get();
   if (!current) return { loggedIn: false, canPersist: session.canEncrypt() };
 
@@ -311,13 +330,59 @@ async function status() {
 }
 
 /**
- * El servidor es fijo: la pantalla de acceso solo pide correo y contraseña,
- * asi nadie puede entregar sus credenciales a una direccion equivocada.
+ * Servidor configurado en este equipo.
+ *
+ * Las instalaciones anteriores traian la direccion fija y no la guardaban:
+ * si no hay servidor pero si una sesion, se adopta la direccion de esa sesion
+ * para que nadie tenga que configurarlo tras actualizar.
+ */
+function server(): { apiUrl: string; webUrl: string | null } | null {
+  const stored = serverConfig.get();
+  if (stored) return stored;
+  const legacy = session.get()?.baseUrl;
+  if (!legacy) return null;
+  try {
+    return serverConfig.save({ apiUrl: api.validateServerUrl(legacy), webUrl: null });
+  } catch {
+    return null;
+  }
+}
+
+/** Web del servidor de la sesion actual, o null si no se conoce. */
+function webUrlForSession(): string | null {
+  const current = server();
+  const baseUrl = session.get()?.baseUrl;
+  if (!current || !baseUrl) return null;
+  return api.normalizeBaseUrl(baseUrl) === current.apiUrl ? current.webUrl : null;
+}
+
+/**
+ * Guarda el servidor tras comprobar que responde como FreeFrame.
+ *
+ * Cambiar de servidor cierra la sesion: los tokens de uno no valen en otro.
+ * La cola y el historial se conservan porque son de este equipo.
+ */
+async function configureServer(address: string) {
+  const probed = await api.probeServer(address);
+  const previous = server();
+  const changed = !previous || previous.apiUrl !== probed.apiUrl;
+  const saved = serverConfig.save(probed);
+  if (changed && session.get()) session.clear();
+  activityLog.info('Servidor', changed ? 'Se configuró el servidor de FreeFrame.' : 'Se actualizó el servidor de FreeFrame.',
+    saved.apiUrl);
+  return { server: saved, signedOut: changed };
+}
+
+/**
+ * La pantalla de acceso solo pide correo y contraseña: el servidor se elige
+ * aparte, en Herramientas, y se comprueba antes de guardarlo.
  */
 async function login(email: string, password: string) {
   if (!email || !password) throw new Error('Completa el correo y la contrasena.');
 
-  const url = api.validateServerUrl(FREEFRAME_API_URL);
+  const configured = server();
+  if (!configured) throw new Error('Configura el servidor en Herramientas para iniciar sesión.');
+  const url = api.validateServerUrl(configured.apiUrl);
 
   const tokens = await api.login(url, email, password);
   session.save({
@@ -495,6 +560,9 @@ module.exports = {
   reportJobs,
   reconcile,
   status,
+  server,
+  webUrlForSession,
+  configureServer,
   login,
   logout,
   selectProject,

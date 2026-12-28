@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from ..config import _find_env_file
+from ..config import _find_env_file, settings as app_settings
 from ..services.redis_service import get_redis
 
 router = APIRouter()
@@ -51,6 +51,28 @@ def desktop_version():
         raise HTTPException(404, "Not found")
     notes = " ".join(desktop_settings.desktop_release_notes.split())[:280]
     return {"version": version, "url": url, "notes": notes or None}
+
+
+def _public_web_url() -> str | None:
+    """FRONTEND_URL when it is a plain http(s) address the desktop can open."""
+    raw = (app_settings.frontend_url or "").strip().rstrip("/")
+    parts = urlsplit(raw)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    if parts.username or parts.password or parts.query or parts.fragment:
+        return None
+    return raw
+
+
+@router.get("/hls-ingest/desktop-server")
+def desktop_server():
+    """Lets the desktop app confirm an address is a FreeFrame API.
+
+    The app no longer ships with a fixed server: the user types one in and this
+    answer both proves it is FreeFrame and tells the app where the web lives,
+    so "Open in FreeFrame" links point at this instance and not another.
+    """
+    return {"name": "FreeFrame", "web_url": _public_web_url()}
 
 
 def _alert_config():

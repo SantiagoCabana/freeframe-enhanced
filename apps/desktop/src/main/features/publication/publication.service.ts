@@ -9,6 +9,7 @@ const freeframeService = require('../freeframe/freeframe.service');
 const { convertFile, isReadableSource, findUsableConversion } = require('../convert/convert.service');
 const uploadReport = require('./upload-report');
 const jobHeartbeat = require('./job-heartbeat');
+const { createUploadEta } = require('./upload-eta');
 const { uploadVideo } = freeframeService;
 import type {
   ConversionJobSnapshot,
@@ -18,7 +19,6 @@ import type {
   UploadProgress
 } from '../../../shared/contracts/index.js';
 
-let running = false;
 let stopped = false;
 let lastBroadcast = 0;
 let broadcastTimer: NodeJS.Timeout | null = null;
@@ -86,16 +86,17 @@ function phaseFromConversion(phase: string): PublicationPhase {
 
 function onConversions(active: ConversionJobSnapshot[]): void {
   if (stopped) return;
-  const current = repo.list().find((job: PublicationJobSnapshot) => job.phase === 'converting');
-  if (!current?.filePath) return;
-  const progress = active.find((job) => job.file === current.filePath);
-  if (!progress) return;
-  update(current.id, {
-    phase: phaseFromConversion(progress.phase),
-    videoId: progress.videoId,
-    percent: progress.percent,
-    etaSec: progress.etaSec
-  });
+  for (const current of repo.list() as PublicationJobSnapshot[]) {
+    if (current.phase !== 'converting' || !current.filePath) continue;
+    const progress = active.find((job) => job.file === current.filePath);
+    if (!progress) continue;
+    update(current.id, {
+      phase: phaseFromConversion(progress.phase),
+      videoId: progress.videoId,
+      percent: progress.percent,
+      etaSec: progress.etaSec
+    });
+  }
 }
 
 /**
@@ -122,120 +123,226 @@ function resolveVideoId(job: PublicationJobSnapshot): number | null {
   return reusable ? reusable.videoId : null;
 }
 
-async function processQueue(): Promise<void> {
-  if (running || stopped) return;
-  running = true;
+/**
+ * Subidas que corren a la vez. La conversion sigue siendo de a una (la puerta
+ * de conversion lo garantiza), pero mientras convierte el siguiente video los
+ * anteriores ya pueden ir subiendo: antes la cola entera esperaba a que cada
+ * video terminara de subir para empezar a convertir el proximo.
+ */
+const MAX_UPLOADS = 3;
+
+/** Trabajos que la cola ya tomo, con la promesa de su etapa en curso. */
+const inFlight = new Map<string, Promise<void>>();
+/** Trabajos subiendo ahora mismo (como mucho MAX_UPLOADS), con su video. */
+const uploading = new Map<string, number>();
+/** Trabajo convirtiendo ahora mismo, si lo hay. */
+let convertingId: string | null = null;
+/** Renglones del informe ya abiertos en esta pasada: no se suma otro intento. */
+const reportOpened = new Set<string>();
+/** Trabajos que convirtieron en esta pasada: su subida no es "sin conversion". */
+const convertedNow = new Set<string>();
+
+function openReportRow(job: PublicationJobSnapshot): void {
+  if (reportOpened.has(job.id)) return;
+  reportOpened.add(job.id);
+  // El informe de subidas abre aqui el renglon del trabajo. Si es un
+  // reintento no crea otro: suma un intento al que ya estaba.
+  uploadReport.openJob(job.id, {
+    label: job.label,
+    sourcePath: job.filePath ?? null,
+    videoId: job.videoId ?? null
+  });
+}
+
+function forgetPass(id: string): void {
+  reportOpened.delete(id);
+  convertedNow.delete(id);
+}
+
+function handleFailure(job: PublicationJobSnapshot, caught: unknown): void {
+  reconnecting.delete(job.id);
+  const latest = repo.get(job.id) as PublicationJobSnapshot | null;
+  if (latest?.phase === 'cancelled') return;
+  const error = caught instanceof Error ? caught.message : String(caught);
+  // La subida se desmonto porque el usuario pulso Pausar. El trabajo queda
+  // pausado y la cola sigue con los demas.
+  if (error === 'paused') {
+    update(job.id, { phase: 'paused', pausedFrom: 'uploading', percent: null, etaSec: null, error: null }, true);
+    // El renglon del informe queda abierto a proposito: la subida se reanuda
+    // sobre el mismo trabajo y se cerrara cuando termine.
+    return;
+  }
+  update(job.id, { phase: 'error', error, etaSec: null }, true);
+  uploadReport.markError(job.id, error);
+}
+
+/**
+ * Convierte un trabajo y lo devuelve a la cola con su video listo.
+ *
+ * No sube aqui mismo: si los cupos de subida estan ocupados, el trabajo espera
+ * su turno en la cola (con el video ya convertido) y la conversion queda libre
+ * para el siguiente.
+ */
+async function convertStage(job: PublicationJobSnapshot): Promise<void> {
+  let handedOff = false;
   try {
-    while (!stopped) {
-      const job = repo.nextQueued() as PublicationJobSnapshot | null;
-      if (!job) break;
-      try {
-        // El informe de subidas abre aqui el renglon del trabajo. Si es un
-        // reintento no crea otro: suma un intento al que ya estaba.
-        uploadReport.openJob(job.id, {
-          label: job.label,
-          sourcePath: job.filePath ?? null,
-          videoId: job.videoId ?? null
-        });
-        let videoId = resolveVideoId(job);
-        // Solo se convierte si todavía no hay un video listo para subir. Al
-        // reanudar, un trabajo que ya se había convertido pasa directo a la
-        // subida: reconvertirlo era lo que fallaba cuando el archivo de
-        // origen ya no estaba en su carpeta.
-        if (!videoId && job.filePath) {
-          if (!isReadableSource(job.filePath)) throw new Error(missingSourceMessage(job.filePath));
-          update(job.id, { phase: 'converting', percent: null, etaSec: null, error: null }, true);
-          uploadReport.markConvertStart(job.id);
-          const converted = await convertFile(job.filePath);
-          const latest = repo.get(job.id) as PublicationJobSnapshot | null;
-          if (!latest || latest.phase === 'cancelled') continue;
-          if (!converted.success || !converted.videoId) {
-            throw new Error(converted.success ? 'La conversión no creó un registro local.' : converted.error);
-          }
-          uploadReport.markConvertEnd(job.id, {
-            videoId: converted.videoId,
-            reused: converted.reused === true,
-            backendId: converted.backendId,
-            backendLabel: converted.backendLabel,
-            usedCopy: converted.usedCopy,
-            profile: converted.resourceProfile ?? null,
-            cpuBudget: converted.cpuBudget ?? null,
-            accelerated: converted.accelerated ?? null
-          });
-          videoId = converted.videoId;
-          update(job.id, { videoId }, true);
-        } else if (videoId) {
-          // Ya habia un video convertido: este trabajo no gasto tiempo de
-          // conversion, y el informe debe decirlo en vez de inventarlo.
-          uploadReport.markConvertSkipped(job.id, videoId);
-        }
-        if (!videoId) throw new Error('No se encontró el video que se debe publicar.');
-        const uploaded = await uploadVideo({
-          videoId,
-          ...job.options,
-          resumeVersionId: job.versionId ?? null
-        }, null, (progress: UploadProgress) => {
-          update(job.id, { percent: progress.percent ?? null, etaSec: null });
-        }, () => {
-          // Solo se anuncia "Subiendo" cuando el control ya existe. De ese
-          // modo el botón Pausar nunca aparece antes de poder actuar.
-          update(job.id, { phase: 'uploading', videoId, percent: 0, etaSec: null }, true);
-          uploadReport.markUploadStart(job.id);
-        }, (reserved: string) => {
-          // Asset reservado en el servidor. Se guarda ya para que un reintento
-          // suba una version mas sobre este asset en vez de crear otro: asi es
-          // como un video pausado y reanudado terminaba publicado dos veces.
-          update(job.id, { assetId: reserved }, true);
-        }, (version: string) => {
-          // Version abierta en el servidor. Se guarda antes de subir un solo
-          // byte para que un reintento la retome: el identificador de la version
-          // forma parte de la ruta remota, asi que abrir otra dejaria
-          // inalcanzable todo lo que ya se habia subido.
-          update(job.id, { versionId: version }, true);
-        }, (online: boolean) => setReconnecting(job.id, !online));
-        reconnecting.delete(job.id);
-        if ((repo.get(job.id) as PublicationJobSnapshot | null)?.phase === 'cancelled') {
-          // Se cancelo mientras el servidor cerraba la version: la subida
-          // termino igual, pero el usuario dijo que no la queria. Se descarta
-          // (el servidor acepta borrar una version recien cerrada) para que no
-          // quede publicada ni con enlace.
-          void freeframeService.discardVersion(uploaded.versionId);
-          continue;
-        }
-        // La version ya se cerro al completarse: conservarla haria que un
-        // reintento intentara reanudar algo terminado.
-        update(job.id, { phase: 'done', percent: 100, etaSec: null, upload: uploaded, versionId: null }, true);
-        uploadReport.markDone(job.id, {
-          totalFiles: uploaded.totalFiles,
-          totalBytes: uploaded.totalBytes
-        });
-      } catch (caught) {
-        reconnecting.delete(job.id);
-        const latest = repo.get(job.id) as PublicationJobSnapshot | null;
-        if (latest?.phase === 'cancelled') continue;
-        const error = caught instanceof Error ? caught.message : String(caught);
-        // La subida se desmonto porque el usuario pulso Pausar. El trabajo
-        // queda pausado y el bucle sigue con el siguiente, que es lo que antes
-        // no pasaba: la cola entera se quedaba esperando dentro de la subida.
-        if (error === 'paused') {
-          update(job.id, { phase: 'paused', pausedFrom: 'uploading', percent: null, etaSec: null, error: null }, true);
-          // El renglon del informe queda abierto a proposito: la subida se
-          // reanuda sobre el mismo trabajo y se cerrara cuando termine.
-          continue;
-        }
-        update(job.id, { phase: 'error', error, etaSec: null }, true);
-        uploadReport.markError(job.id, error);
-      }
+    openReportRow(job);
+    if (!job.filePath || !isReadableSource(job.filePath)) {
+      if (!job.filePath) throw new Error('No se encontró el video que se debe publicar.');
+      throw new Error(missingSourceMessage(job.filePath));
     }
+    update(job.id, { phase: 'converting', percent: null, etaSec: null, error: null }, true);
+    uploadReport.markConvertStart(job.id);
+    const converted = await convertFile(job.filePath);
+    const latest = repo.get(job.id) as PublicationJobSnapshot | null;
+    if (!latest || latest.phase === 'cancelled') return;
+    if (!converted.success || !converted.videoId) {
+      throw new Error(converted.success ? 'La conversión no creó un registro local.' : converted.error);
+    }
+    uploadReport.markConvertEnd(job.id, {
+      videoId: converted.videoId,
+      reused: converted.reused === true,
+      backendId: converted.backendId,
+      backendLabel: converted.backendLabel,
+      usedCopy: converted.usedCopy,
+      profile: converted.resourceProfile ?? null,
+      cpuBudget: converted.cpuBudget ?? null,
+      accelerated: converted.accelerated ?? null
+    });
+    convertedNow.add(job.id);
+    // De vuelta a la cola con el video ya convertido: la siguiente vuelta del
+    // despachador lo manda a subir en cuanto haya cupo.
+    update(job.id, { phase: 'queued', videoId: converted.videoId, percent: null, etaSec: null }, true);
+    handedOff = true;
+  } catch (caught) {
+    handleFailure(job, caught);
   } finally {
-    running = false;
-    if (!stopped && repo.nextQueued()) void processQueue();
+    if (!handedOff) forgetPass(job.id);
   }
 }
 
+/** Sube un trabajo cuyo video ya esta convertido. */
+async function uploadStage(job: PublicationJobSnapshot, videoId: number): Promise<void> {
+  try {
+    openReportRow(job);
+    // Ya habia un video convertido: este trabajo no gasto tiempo de
+    // conversion, y el informe debe decirlo en vez de inventarlo.
+    if (!convertedNow.has(job.id)) uploadReport.markConvertSkipped(job.id, videoId);
+    if (job.videoId !== videoId) update(job.id, { videoId }, true);
+    const eta = createUploadEta();
+    const uploaded = await uploadVideo({
+      videoId,
+      ...job.options,
+      resumeVersionId: job.versionId ?? null
+    }, null, (progress: UploadProgress) => {
+      // Mientras espera la red no hay estimacion honesta posible.
+      const etaSec = reconnecting.has(job.id) ? null : eta.sample(progress.uploadedBytes, progress.totalBytes);
+      update(job.id, { percent: progress.percent ?? null, etaSec });
+    }, () => {
+      // Solo se anuncia "Subiendo" cuando el control ya existe. De ese
+      // modo el botón Pausar nunca aparece antes de poder actuar.
+      update(job.id, { phase: 'uploading', videoId, percent: 0, etaSec: null }, true);
+      uploadReport.markUploadStart(job.id);
+    }, (reserved: string) => {
+      // Asset reservado en el servidor. Se guarda ya para que un reintento
+      // suba una version mas sobre este asset en vez de crear otro: asi es
+      // como un video pausado y reanudado terminaba publicado dos veces.
+      update(job.id, { assetId: reserved }, true);
+    }, (version: string) => {
+      // Version abierta en el servidor. Se guarda antes de subir un solo
+      // byte para que un reintento la retome: el identificador de la version
+      // forma parte de la ruta remota, asi que abrir otra dejaria
+      // inalcanzable todo lo que ya se habia subido.
+      update(job.id, { versionId: version }, true);
+    }, (online: boolean) => {
+      // La velocidad de antes del corte ya no dice nada del ritmo al volver.
+      eta.reset();
+      if (!online) update(job.id, { etaSec: null });
+      setReconnecting(job.id, !online);
+    });
+    reconnecting.delete(job.id);
+    if ((repo.get(job.id) as PublicationJobSnapshot | null)?.phase === 'cancelled') {
+      // Se cancelo mientras el servidor cerraba la version: la subida
+      // termino igual, pero el usuario dijo que no la queria. Se descarta
+      // (el servidor acepta borrar una version recien cerrada) para que no
+      // quede publicada ni con enlace.
+      void freeframeService.discardVersion(uploaded.versionId);
+      return;
+    }
+    // La version ya se cerro al completarse: conservarla haria que un
+    // reintento intentara reanudar algo terminado.
+    update(job.id, { phase: 'done', percent: 100, etaSec: null, upload: uploaded, versionId: null }, true);
+    uploadReport.markDone(job.id, {
+      totalFiles: uploaded.totalFiles,
+      totalBytes: uploaded.totalBytes
+    });
+  } catch (caught) {
+    handleFailure(job, caught);
+  } finally {
+    forgetPass(job.id);
+  }
+}
+
+function track(id: string, stage: () => Promise<void>, release: () => void): void {
+  const run = stage().finally(() => {
+    release();
+    inFlight.delete(id);
+    pump();
+  });
+  inFlight.set(id, run);
+}
+
+/**
+ * Reparte los trabajos en cola entre la conversion y las subidas.
+ *
+ * Recorre la cola en orden y arranca todo lo que tenga cupo: el primer video
+ * por convertir si la conversion esta libre, y los que ya tienen su video
+ * listo mientras queden cupos de subida. Se llama cada vez que algo cambia
+ * (un trabajo nuevo, uno que termina, uno que se reanuda).
+ */
+function pump(): void {
+  if (stopped) return;
+  for (const job of repo.list() as PublicationJobSnapshot[]) {
+    if (stopped) return;
+    if (job.phase !== 'queued' || inFlight.has(job.id)) continue;
+    const videoId = resolveVideoId(job);
+    if (videoId) {
+      if (uploading.size >= MAX_UPLOADS) continue;
+      // El mismo video publicado en dos carpetas comparte conversion: el
+      // servicio de subidas no admite dos a la vez del mismo, asi que el
+      // segundo espera a que termine el primero en vez de fallar.
+      if ([...uploading.values()].includes(videoId)) continue;
+      uploading.set(job.id, videoId);
+      track(job.id, () => uploadStage(job, videoId), () => { uploading.delete(job.id); });
+    } else if (!job.filePath || !isReadableSource(job.filePath)) {
+      // Sin origen y sin conversion previa no hay nada que esperar: falla ya,
+      // sin ocupar el turno de conversion.
+      track(job.id, () => convertStage(job), () => undefined);
+    } else if (!convertingId) {
+      convertingId = job.id;
+      track(job.id, () => convertStage(job), () => { convertingId = null; });
+    }
+  }
+  // `processing` resuelve cuando ya no queda nada en curso: el cierre de la
+  // app lo espera para no cortar una etapa a medio escribir.
+  if (!processing && inFlight.size > 0) processing = settle();
+}
+
+/** Espera a que no quede ninguna etapa en curso. */
+async function settle(): Promise<void> {
+  while (inFlight.size > 0) await Promise.allSettled([...inFlight.values()]);
+  // Se suelta en el mismo paso en que se comprueba que no queda nada: asi una
+  // etapa que arranque justo despues abre su propia espera.
+  processing = null;
+}
+
+async function processQueue(): Promise<void> {
+  pump();
+  await (processing ?? Promise.resolve());
+}
+
 function startQueue(): void {
-  if (stopped || running) return;
-  processing = processQueue().finally(() => { processing = null; });
+  pump();
 }
 
 function enqueue(items: PublicationJobInput[]): PublicationJobSnapshot[] {

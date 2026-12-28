@@ -5,7 +5,7 @@
 import type { ActivityEntry, ActivityEntryInput } from './activity.js';
 import type { IpcResult, VideoId } from './common.js';
 import type { ConversionBatchEvent, ConversionBatchState, ConversionJobSnapshot, ConversionProbe, ConversionProgress, ConversionWaiting, ConvertResult } from './convert.js';
-import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectSummary, RecentVideoSummary, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
+import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameServer, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectSummary, RecentVideoSummary, ServerConfigResult, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
 import type { PublicationJobInput, PublicationJobSnapshot } from './publication.js';
 import type { AssetPurgeResult, FolderPurgeResult, ProjectPurgeResult } from './purge.js';
 import type { ShareOptions, ShareSummary, ShareTargetType } from './shares.js';
@@ -89,6 +89,8 @@ export interface FreeFrameApi {
   status(): Promise<IpcResult<FreeFrameStatus>>;
   login(credentials: LoginCredentials): Promise<IpcResult<LoginResult>>;
   logout(): Promise<IpcResult<{ loggedIn: false }>>;
+  server(): Promise<IpcResult<FreeFrameServer | null>>;
+  configureServer(address: string): Promise<IpcResult<ServerConfigResult>>;
   projects(): Promise<IpcResult<ProjectSummary[]>>;
   createProject(name: string, projectType?: string): Promise<IpcResult<ProjectSummary>>;
   deleteProject(projectId: string): Promise<IpcResult<{ deleted: true }>>;

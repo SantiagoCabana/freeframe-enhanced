@@ -13,6 +13,7 @@ const session = require('./session');
 const power = require('../../core/power-guard');
 const runner = require('../../core/ffmpeg/runner');
 const preferencesRepo = require('../../core/db/preferences.repo');
+const { createSlots } = require('../../core/slots');
 
 const LAST_DIRECTORY = 'ui.download.lastDirectory';
 
@@ -26,11 +27,22 @@ const TERMINAL = new Set<DownloadSnapshot['phase']>(['done', 'cancelled', 'error
 /** Las filas terminadas se quedan a la vista, pero no crecen sin límite. */
 const HISTORY = 20;
 
+/** Descargas que avanzan a la vez; el resto espera turno en la cola. */
+const MAX_DOWNLOADS = 3;
+
+/** Lo que hace falta para cortar una descarga en marcha. */
+interface RunningDownload {
+  controller: AbortController;
+  child: ChildProcess | null;
+  done: Promise<void>;
+}
+
 const queue: DownloadJob[] = [];
-let current: DownloadJob | null = null;
-let active: Promise<void> | null = null;
-let controller: AbortController | null = null;
-let child: ChildProcess | null = null;
+const running = new Map<string, RunningDownload>();
+// Bajar segmentos es casi todo red y se reparte bien entre varias descargas;
+// ensamblar y verificar el MP4 lee el disco entero de una vez, y dos a la vez
+// solo se estorban. Esa parte pasa de una en una.
+const assembly = createSlots(1);
 let stopped = false;
 let published = '';
 
@@ -85,27 +97,29 @@ function publish(): void {
 
 /**
  * Cancela una descarga por su identificador. Si aún esperaba turno basta con
- * marcarla; si era la activa hay que cortar la red y el FFmpeg en marcha.
+ * marcarla; si estaba en marcha hay que cortar su red y su FFmpeg, sin tocar
+ * las otras descargas que avanzan al mismo tiempo.
  */
 export function cancel(downloadId: string): boolean {
   const job = queue.find((item) => item.id === downloadId);
   if (!job || TERMINAL.has(job.phase)) return false;
   logWarning('Descarga cancelada por el usuario.', null,
     { video: job.assetId, etapa: job.phase, avance: `${job.percent}%` });
-  if (job !== current) {
+  const live = running.get(job.id);
+  if (!live) {
     job.phase = 'cancelled';
     prune();
     publish();
     return true;
   }
-  controller?.abort();
-  runner.killProcess(child);
+  live.controller.abort();
+  runner.killProcess(live.child);
   return true;
 }
 
 export function cancelAll(): number {
   let count = 0;
-  // De atrás hacia adelante: así la activa se corta cuando ya nadie espera turno.
+  // De atrás hacia adelante: así las activas se cortan cuando ya nadie espera turno.
   for (const job of [...queue].reverse()) if (cancel(job.id)) count += 1;
   return count;
 }
@@ -113,16 +127,17 @@ export function cancelAll(): number {
 export async function shutdown(): Promise<void> {
   stopped = true;
   cancelAll();
-  await active;
+  await Promise.allSettled([...running.values()].map((live) => live.done));
 }
 
-async function ffmpeg(args: string[], signal: AbortSignal): Promise<string> {
+async function ffmpeg(jobId: string, args: string[], signal: AbortSignal): Promise<string> {
   signal.throwIfAborted();
+  const live = running.get(jobId);
   const result = await runner.runFfmpeg(args, { lowPriority: true, onSpawn: (process: ChildProcess) => {
-    child = process;
+    if (live) live.child = process;
     if (signal.aborted) runner.killProcess(process);
   } }) as { success: boolean; stderr: string };
-  child = null;
+  if (live) live.child = null;
   signal.throwIfAborted();
   if (!result.success) throw new Error('No se pudo generar o verificar el MP4. El video puede estar incompleto o usar un formato incompatible.');
   return result.stderr;
@@ -168,23 +183,21 @@ export async function start(assetId: string, qualityId: string, name: string): P
   return { id: job.id, assetId, label, phase: job.phase, percent: 0, error: null };
 }
 
-/** Una descarga a la vez: el ancho de banda y el disco rinden mejor sin competir. */
+/** Arranca descargas en orden de llegada hasta llenar los turnos libres. */
 function pump(): void {
-  if (active || stopped) return;
-  const next = queue.find((job) => job.phase === 'queued');
-  if (!next) return;
-  current = next;
-  next.phase = 'downloading';
-  controller = new AbortController();
-  const signal = controller.signal;
-  publish();
-  active = execute(next, next.qualityId, next.destination, signal).finally(() => {
-    active = null;
-    controller = null;
-    child = null;
-    current = null;
-    pump();
-  });
+  while (!stopped && running.size < MAX_DOWNLOADS) {
+    const next = queue.find((job) => job.phase === 'queued');
+    if (!next) return;
+    next.phase = 'downloading';
+    const controller = new AbortController();
+    const live: RunningDownload = { controller, child: null, done: Promise.resolve() };
+    running.set(next.id, live);
+    publish();
+    live.done = execute(next, next.qualityId, next.destination, controller.signal).finally(() => {
+      running.delete(next.id);
+      pump();
+    });
+  }
 }
 
 async function execute(job: DownloadSnapshot, qualityId: string, destination: string, signal: AbortSignal): Promise<void> {
@@ -218,24 +231,29 @@ async function execute(job: DownloadSnapshot, qualityId: string, destination: st
       publish();
     }
     position = null;
-    await writeFile(path.join(directory, 'video.m3u8'), playlist.lines.join('\n'));
-    job.phase = 'assembling';
-    publish();
-    stage = 'ensamblado del MP4';
+    const playlistPath = path.join(directory, 'video.m3u8');
+    await writeFile(playlistPath, playlist.lines.join('\n'));
     const output = path.join(directory, 'video.mp4');
-    await ffmpeg(['-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file,crypto', '-i', path.join(directory, 'video.m3u8'), '-map', '0:v:0', '-map', '0:a?', '-c', 'copy', '-movflags', '+faststart', '-y', output], signal);
-    job.phase = 'checking'; job.percent = 90;
-    publish();
-    stage = 'verificación del MP4';
-    const report = await ffmpeg(['-nostdin', '-v', 'info', '-xerror', '-i', output, '-t', '0', '-map', '0:v:0', '-map', '0:a?', '-f', 'null', '-'], signal);
-    await ffmpeg(['-nostdin', '-v', 'error', '-xerror', '-i', output, '-map', '0:v:0', '-map', '0:a?', '-f', 'null', '-'], signal);
-    const duration = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(report);
-    const seconds = duration ? Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]) : 0;
-    if (Math.abs(seconds - playlist.duration) > Math.max(1, playlist.duration * 0.002)) {
-      logError('El MP4 no duraba lo mismo que el video original.', null,
-        { video: job.assetId, duracionMp4: `${seconds.toFixed(2)} s`, duracionEsperada: `${playlist.duration.toFixed(2)} s` });
-      throw new Error('La duración del MP4 no coincide con el video completo.');
-    }
+    // Mientras otra descarga ensambla, esta espera con todo bajado.
+    const seconds = await assembly.run(async () => {
+      job.phase = 'assembling';
+      publish();
+      stage = 'ensamblado del MP4';
+      await ffmpeg(job.id, ['-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file,crypto', '-i', playlistPath, '-map', '0:v:0', '-map', '0:a?', '-c', 'copy', '-movflags', '+faststart', '-y', output], signal);
+      job.phase = 'checking'; job.percent = 90;
+      publish();
+      stage = 'verificación del MP4';
+      const report = await ffmpeg(job.id, ['-nostdin', '-v', 'info', '-xerror', '-i', output, '-t', '0', '-map', '0:v:0', '-map', '0:a?', '-f', 'null', '-'], signal);
+      await ffmpeg(job.id, ['-nostdin', '-v', 'error', '-xerror', '-i', output, '-map', '0:v:0', '-map', '0:a?', '-f', 'null', '-'], signal);
+      const duration = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(report);
+      const measured = duration ? Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]) : 0;
+      if (Math.abs(measured - playlist.duration) > Math.max(1, playlist.duration * 0.002)) {
+        logError('El MP4 no duraba lo mismo que el video original.', null,
+          { video: job.assetId, duracionMp4: `${measured.toFixed(2)} s`, duracionEsperada: `${playlist.duration.toFixed(2)} s` });
+        throw new Error('La duración del MP4 no coincide con el video completo.');
+      }
+      return measured;
+    }, signal);
     signal.throwIfAborted();
     stage = 'guardado del archivo';
     await link(output, destination);

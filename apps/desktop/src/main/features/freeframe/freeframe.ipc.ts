@@ -21,6 +21,15 @@ function register(): void {
     guard(async () => service.login(email, password), null, 'API de FreeFrame'));
 
   ipcMain.handle('ff:logout', () => guard(async () => { downloads.cancelAll(); return service.logout(); }, null, null));
+
+  ipcMain.handle('ff:server', () => guard(async () => service.server(), null, null));
+  ipcMain.handle('ff:configureServer', (_event: IpcMainInvokeEvent, address: string) => guard(async () => {
+    if (typeof address !== 'string' || address.length > 2048) throw new Error('Introduce la dirección del servidor.');
+    const result = await service.configureServer(address);
+    // Las descargas en curso pertenecen a la sesión que se acaba de cerrar.
+    if (result.signedOut) downloads.cancelAll();
+    return result;
+  }, null, null));
   ipcMain.handle('ff:downloadQualities', (_event: unknown, id: string) => guard(() => downloads.qualities(id)));
   ipcMain.handle('ff:downloadStart', (_event: unknown, id: string, quality: string, name: string) =>
     guard(() => downloads.start(id, quality, name)));

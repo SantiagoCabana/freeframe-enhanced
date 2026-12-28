@@ -503,8 +503,9 @@ async function reconcile(deps: ReconcileDependencies = {}) {
   const api = (deps.api || require('./api')) as ReconcileApi;
   const videosRepo = (deps.videosRepo || require('../../core/db/videos.repo')) as NonNullable<ReconcileDependencies['videosRepo']>;
   const uploadsRepo = (deps.uploadsRepo || require('../../core/db/uploads.repo')) as NonNullable<ReconcileDependencies['uploadsRepo']>;
-  const config = require('../../core/config');
-  const webUrl = deps.webUrl || (require('./session').get()?.baseUrl === config.FREEFRAME_API_URL ? config.FREEFRAME_WEB_URL : null);
+  const configured = require('../../core/server-config').get();
+  const sessionBase = String(require('./session').get()?.baseUrl || '').replace(/\/+$/, '');
+  const webUrl = deps.webUrl || (configured && sessionBase === configured.apiUrl ? configured.webUrl : null);
 
   const base = {
     checked: 0,

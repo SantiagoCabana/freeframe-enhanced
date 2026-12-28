@@ -50,3 +50,4 @@ export const emailInput = byId<HTMLInputElement>('ff-email');
 export const passwordInput = byId<HTMLInputElement>('ff-password');
 export const loginError = byId<HTMLElement>('ff-login-error');
 export const loginBtn = byId<HTMLButtonElement>('ff-login-btn');
+export const loginServerHint = byId<HTMLElement>('ff-login-server-hint');

@@ -1,15 +1,14 @@
 # Electron para FreeFrame test2
 
-Esta es una copia de trabajo independiente de `.backup/electron-app`. La API y la
-ingesta utilizan `https://test2-freeframe-api.example.test`; la web utiliza
-`https://test2-freeframe.example.test`. La aplicación guarda sesión, historial y colas
-en `FreeFrame-desktop-test2`, separado de la instalación anterior.
+Esta es una copia de trabajo independiente de `.backup/electron-app`. La aplicación no trae
+ningún servidor de fábrica: la dirección de la API se configura en **Herramientas →
+Configurar servidor**, que la comprueba (`GET /hls-ingest/desktop-server`) antes de
+guardarla. La ingesta, las alertas y la consulta de actualizaciones usan ese mismo
+servidor, y la dirección de la web la informa el propio servidor (`FRONTEND_URL`).
+Cambiar de servidor cierra la sesión; la cola y el historial locales se conservan.
+La aplicación guarda sesión, historial y colas en `FreeFrame-desktop-test2`.
 
-El inicio de sesión permite cambiar la URL HTTPS de la API; la ingesta usa esa misma
-dirección. Introduce solamente servidores de confianza: recibirán tu contraseña.
-No se deduce la dirección web para otros servidores, por lo que sus enlaces de
-proyecto no se generan automáticamente. Alertas y consulta de actualizaciones siguen
-configuradas para test2. No se ha validado el aislamiento del historial local entre
+Introduce solamente servidores de confianza: recibirán tu contraseña. No se ha validado el aislamiento del historial local entre
 distintos servidores: utiliza esta copia únicamente con una instancia de prueba.
 
 La integración de Ingest en test2 es experimental. Las cargas PUT están desactivadas

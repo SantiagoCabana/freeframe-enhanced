@@ -7,6 +7,7 @@ import { getActiveTab } from './router.js';
 const toolsBtn = byId<HTMLButtonElement>('tools-btn');
 const toolsMenu = byId<HTMLElement>('tools-menu');
 const trashButton = byId<HTMLButtonElement>('tools-trash');
+const serverButton = byId<HTMLButtonElement>('tools-server');
 const libraryButton = byId<HTMLButtonElement>('tab-remote');
 
 function closeTools(reason: DropdownCloseReason = 'switch'): void {
@@ -35,6 +36,10 @@ export function init(): void {
   trashButton.addEventListener('click', () => {
     if (getActiveTab() !== 'remote') libraryButton.click();
     queueMicrotask(() => document.dispatchEvent(new CustomEvent('library:open-trash')));
+  });
+  serverButton.addEventListener('click', () => {
+    if (getActiveTab() !== 'remote') libraryButton.click();
+    queueMicrotask(() => document.dispatchEvent(new CustomEvent('library:configure-server')));
   });
   libraryButton.addEventListener('click', () => {
     closeTools();

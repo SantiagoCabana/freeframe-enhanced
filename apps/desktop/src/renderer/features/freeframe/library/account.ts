@@ -2,14 +2,17 @@
  * Barra de cuenta: sesion, acceso y salida.
  */
 
+import type { ServerConfigResult } from '../../../../shared/contracts/index.js';
 import { clear, el } from '../../../core/dom.js';
 import { closeAllDropdowns, dropdownClosed, type DropdownCloseReason } from '../../../core/dropdowns.js';
+import { askText } from '../../../core/prompt-dialog.js';
 import { expanded, folderTreeReads, folderTreeRevisions, folderTrees, pendingReads, viewCache } from './cache.js';
-import { accountActions, accountAvatar, accountDot, accountMenu, accountText, accountTrigger, barNode, emailInput, loginBtn, loginError, loginScreen, passwordInput, workspaceNode } from './dom-refs.js';
+import { accountActions, accountAvatar, accountDot, accountMenu, accountText, accountTrigger, barNode, emailInput, loginBtn, loginError, loginScreen, loginServerHint, passwordInput, workspaceNode } from './dom-refs.js';
 import { report } from './actions.js';
 import { load } from './lifecycle.js';
 import { goRoot } from './navigate.js';
-import { account, setAccount, setAccountCheckedAt, setCurrentListing } from './state.js';
+import { account, server, setAccount, setAccountCheckedAt, setCurrentListing, setServer } from './state.js';
+import { setWebBaseUrl } from './urls.js';
 
 // -------------------------------------------------------------------------
 // Barra de cuenta
@@ -67,11 +70,71 @@ export function showLoginScreen(show: boolean): void {
   document.body.classList.toggle('is-signed-out', show);
   loginScreen.hidden = !show;
   workspaceNode.hidden = show;
+  renderServerHint();
   if (!show) return;
   closeAllDropdowns('modal');
   if (wasHidden) {
     loginError.hidden = true;
-    emailInput.focus();
+    if (server) emailInput.focus();
+  }
+}
+
+/**
+ * Sin servidor elegido no hay a donde enviar el correo y la contraseña: el
+ * formulario queda inactivo con una sola linea que dice donde configurarlo.
+ * Con servidor no se muestra nada; la direccion no es asunto del login.
+ */
+function renderServerHint(): void {
+  // Mientras no se sabe (primer arranque) no se bloquea nada.
+  const missing = server === null;
+  loginServerHint.hidden = !missing;
+  emailInput.disabled = missing;
+  passwordInput.disabled = missing;
+  loginBtn.disabled = missing;
+}
+
+function clearLibraryCaches(): void {
+  folderTrees.clear();
+  folderTreeRevisions.clear();
+  folderTreeReads.clear();
+  expanded.clear();
+  viewCache.clear();
+  pendingReads.clear();
+  setCurrentListing(null);
+  setAccountCheckedAt(0);
+}
+
+/** Herramientas → Configurar servidor. */
+export async function configureServer(): Promise<void> {
+  let result: ServerConfigResult | null = null;
+  const address = await askText({
+    title: 'Configurar servidor',
+    message: 'Escribe la dirección de la API de FreeFrame. Se comprueba antes de guardarla.',
+    label: 'Dirección del servidor',
+    value: server?.apiUrl || '',
+    placeholder: 'https://api.tu-dominio.com',
+    confirmLabel: 'Probar y guardar',
+    maxLength: 2048,
+    validate: async (text) => {
+      const response = await window.api.freeframe.configureServer(text);
+      if (!response.ok || !response.data) return response.error || 'No se pudo guardar el servidor.';
+      result = response.data;
+      return null;
+    }
+  });
+  const saved = result as ServerConfigResult | null;
+  if (!address || !saved) return;
+
+  setServer(saved.server);
+  setWebBaseUrl(saved.server.webUrl);
+  if (saved.signedOut || !account.loggedIn) {
+    setAccount({ loggedIn: false, canPersist: account.canPersist, offline: false, session: null });
+    clearLibraryCaches();
+    goRoot();
+    renderAccount();
+    await load();
+  } else {
+    renderServerHint();
   }
 }
 
@@ -130,7 +193,7 @@ export async function doLogin(event: SubmitEvent): Promise<void> {
       );
     }
   } finally {
-    loginBtn.disabled = false;
+    loginBtn.disabled = server === null;
     loginBtn.textContent = 'Iniciar sesión';
   }
 }
@@ -139,14 +202,7 @@ async function doLogout(): Promise<void> {
   closeAccountMenu();
   await window.api.freeframe.logout();
   setAccount({ loggedIn: false, canPersist: account.canPersist, offline: false, session: null });
-  folderTrees.clear();
-  folderTreeRevisions.clear();
-  folderTreeReads.clear();
-  expanded.clear();
-  viewCache.clear();
-  pendingReads.clear();
-  setCurrentListing(null);
-  setAccountCheckedAt(0);
+  clearLibraryCaches();
   goRoot();
   renderAccount();
   await load();

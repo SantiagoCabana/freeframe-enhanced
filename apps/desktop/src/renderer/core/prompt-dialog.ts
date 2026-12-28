@@ -124,10 +124,19 @@ export function askText({
   cancelLabel = 'Cancelar',
   multiline = false,
   required = true,
-  maxLength = 255
+  maxLength = 255,
+  busyLabel = 'Comprobando…',
+  validate
 }: {
   title?: string; message?: string; label?: string; value?: string; placeholder?: string;
   confirmLabel?: string; cancelLabel?: string; multiline?: boolean; required?: boolean; maxLength?: number;
+  busyLabel?: string;
+  /**
+   * Comprobacion antes de cerrar. Devuelve el texto del error, o null si el
+   * valor sirve; mientras tanto el dialogo sigue abierto y no se puede enviar
+   * dos veces.
+   */
+  validate?: (text: string) => Promise<string | null>;
 } = {}): Promise<string | null> {
   closeDialog();
   return new Promise<string | null>((resolve) => {
@@ -155,7 +164,9 @@ export function askText({
     accept.id = 'prompt-accept';
     footer.appendChild(accept);
 
-    const submit = () => {
+    let checking = false;
+    const submit = async () => {
+      if (checking) return;
       const text = input.value.trim();
       if (required && !text) {
         error.textContent = 'Escribe un valor para continuar.';
@@ -163,15 +174,34 @@ export function askText({
         input.focus();
         return;
       }
+      if (validate) {
+        checking = true;
+        accept.disabled = true;
+        accept.textContent = busyLabel;
+        error.hidden = true;
+        let problem: string | null;
+        try { problem = await validate(text); }
+        catch (caught) { problem = caught instanceof Error ? caught.message : String(caught); }
+        checking = false;
+        accept.disabled = false;
+        accept.textContent = confirmLabel;
+        if (!input.isConnected) return;
+        if (problem) {
+          error.textContent = problem;
+          error.hidden = false;
+          input.focus();
+          return;
+        }
+      }
       teardown(text);
     };
 
-    accept.addEventListener('click', submit);
+    accept.addEventListener('click', () => { void submit(); });
     // En el campo de una linea, Enter confirma; en el multilinea sirve para saltar de renglon.
     input.addEventListener('keydown', (event: Event) => {
       if (event instanceof KeyboardEvent && event.key === 'Enter' && !multiline) {
         event.preventDefault();
-        submit();
+        void submit();
       }
     });
 

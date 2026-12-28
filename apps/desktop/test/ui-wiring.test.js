@@ -206,6 +206,19 @@ assert(uploaderService.includes('const RECONNECT_DELAYS_MS = [2000, 5000, 10000,
   && publicationService.includes('void freeframeService.discardVersion(uploaded.versionId);')
   && activityPanelView.includes('Reconectando…'),
   'sin red la subida reintenta sola, avisa «Reconectando…» y el descarte de lo cancelado no se pierde');
+// Hasta tres videos suben a la vez mientras otro se convierte, pero entre
+// todos no abren mas de seis conexiones.
+assert(publicationService.includes('const MAX_UPLOADS = 3;')
+  && publicationService.includes('uploading.size >= MAX_UPLOADS')
+  && uploaderService.includes('const GLOBAL_PUT_LIMIT = 6;')
+  && uploaderService.includes('putSlots.run(')
+  && !publicationService.includes('while (!stopped)'),
+  'la cola sube hasta tres videos a la vez con un tope común de peticiones');
+assert(publicationService.includes('eta.sample(')
+  && publicationService.includes('eta.reset()')
+  && activityPanelView.includes("(job.phase === 'uploading' && !reconnecting)")
+  && activityPanelView.includes('faltan ${remaining}'),
+  'la subida muestra cuánto falta, y sin red no promete ningún tiempo');
 assert(ffmpegRunner.includes('class StderrCollector')
   && ffmpegRunner.includes('NOISE_LINE.test(line)')
   && activityLogService.includes('function tailLines(')
@@ -580,9 +593,30 @@ assert(publicationService.includes('void freeframeService.discardVersion(job.ver
     && css.includes('body.is-signed-out #tools-trash'),
     'sin sesión se ocultan buscador, cuenta y papelera; Convertir y Logs siguen');
   assert(freeframeService.includes('async function login(email: string, password: string)')
-    && freeframeService.includes('api.validateServerUrl(FREEFRAME_API_URL)')
+    && freeframeService.includes('api.validateServerUrl(configured.apiUrl)')
+    && freeframeService.includes("throw new Error('Configura el servidor en Herramientas para iniciar sesión.')")
     && !accountView.includes('baseUrl'),
-    'el servidor es fijo: las credenciales no pueden ir a otra dirección');
+    'el login usa solo el servidor configurado en Herramientas; el formulario no pide dirección');
+  // Servidor configurable: nada de dominios de fábrica en el código.
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]);
+  const leaking = walk(path.join(root, 'src')).filter((file) => fs.readFileSync(file, 'utf8').includes('example.test'));
+  assert.deepStrictEqual(leaking, [], 'el código no trae ningún servidor de fábrica');
+  assert(!fs.existsSync(path.join(root, 'src/main/core/config.ts')),
+    'ya no existe la configuración con URLs fijas');
+  assert(html.includes('id="tools-server"') && html.includes('Configurar servidor')
+    && html.includes('id="ff-login-server-hint"')
+    && html.includes('Configura el servidor en Herramientas para iniciar sesión.')
+    && !css.includes('body.is-signed-out #tools-server'),
+    'Herramientas ofrece configurar el servidor, también sin sesión');
+  assert(accountView.includes('const missing = server === null;')
+    && accountView.includes('loginServerHint.hidden = !missing;')
+    && accountView.includes('loginBtn.disabled = missing;')
+    && accountView.includes("confirmLabel: 'Probar y guardar'")
+    && accountView.includes('window.api.freeframe.configureServer(text)'),
+    'sin servidor el formulario queda inactivo con un aviso breve; con servidor, ninguno');
+  assert(freeframeService.includes('const probed = await api.probeServer(address);'),
+    'antes de guardar se comprueba que la dirección sea un servidor de FreeFrame');
 }
 
 assert(freeframeService.includes('ensurePublicAssetShare'),
@@ -756,6 +790,9 @@ assert(remoteView.includes('downloadStart(asset.id, chosen, asset.name)')
   && downloadService.includes("phase: 'queued'")
   && downloadService.includes('queue.push(job)')
   && downloadService.includes('function pump()')
+  && downloadService.includes('const MAX_DOWNLOADS = 3;')
+  && downloadService.includes('running.size < MAX_DOWNLOADS')
+  && downloadService.includes('const assembly = createSlots(1);')
   && downloadService.includes('Ya hay una descarga en la cola que guardará en ese archivo')
   && !downloadService.includes('Ya hay una descarga en curso'),
   'cada descarga se encola con su destino propio y la cola avanza de una en una');

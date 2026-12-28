@@ -2,6 +2,7 @@
  * Ciclo de vida de la vista: carga, entrada y salida.
  */
 
+import type { FreeFrameServer } from '../../../../shared/contracts/index.js';
 import { closeFloatingMenu } from '../../../core/floating-menu.js';
 import { closeAccountMenu, renderAccount, showLoginScreen } from './account.js';
 import { report } from './actions.js';
@@ -13,7 +14,8 @@ import { clearInternalDrag, hideOverlay, renderUploadHint } from './drag-drop.js
 import { restoreNavigation } from './navigation-store.js';
 import { loadPreferences } from './preferences.js';
 import { applySidebarVisibility, renderSidebarControls, renderTree } from './sidebar-tree.js';
-import { account, accountCheckedAt, bumpLoadGeneration, currentAsset, currentFolderId, disposePlayer, loadGeneration, navigationRestored, projectId, projects, setAccount, setAccountCheckedAt, setCurrentListing, setDisposePlayer, setNavigationRestored, setProjects, view } from './state.js';
+import { account, accountCheckedAt, bumpLoadGeneration, currentAsset, currentFolderId, disposePlayer, loadGeneration, navigationRestored, projectId, projects, setAccount, setAccountCheckedAt, setCurrentListing, setDisposePlayer, setNavigationRestored, setProjects, setServer, view } from './state.js';
+import { setWebBaseUrl } from './urls.js';
 import { loadTrashView } from './trash.js';
 import { loadFolderView, loadProjectsView, showGrid } from './views.js';
 
@@ -79,12 +81,19 @@ export async function load({ force = false }: { force?: boolean } = {}): Promise
     else await loadProjectsView(generation, force);
 }
 
+function applyServer(value: FreeFrameServer | null): void {
+  setServer(value);
+  setWebBaseUrl(value ? value.webUrl : null);
+}
+
 /** Consulta el estado de la sesion guardada. Se llama al abrir la pestaña. */
 async function refreshAccount(): Promise<void> {
   const previousUser = account.session && (account.session.userId || account.session.email);
   const response = await window.api.freeframe.status();
 
   if (!response || !response.ok) {
+    const configured = await window.api.freeframe.server();
+    applyServer(configured && configured.ok ? configured.data ?? null : null);
     setAccount({ loggedIn: false, canPersist: false, offline: false, session: null });
     invalidateContent();
     pendingReads.clear();
@@ -95,6 +104,7 @@ async function refreshAccount(): Promise<void> {
 
   const status = response.data;
   if (!status) return;
+  applyServer(status.server ?? null);
   setAccount({
     loggedIn: !!status.loggedIn,
     canPersist: !!status.canPersist,

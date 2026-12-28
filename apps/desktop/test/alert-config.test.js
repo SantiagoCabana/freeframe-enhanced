@@ -9,12 +9,14 @@ const path = require('path');
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'freeframe-alert-config-'));
 let encryptionAvailable = true;
 const originalLoad = Module._load;
-const configPath = require.resolve('../dist/main/core/config');
-require.cache[configPath] = {
-  id: configPath,
-  filename: configPath,
+// El servidor lo configura el usuario: aqui se simula uno ya guardado.
+let configuredServer = 'https://api.example.test';
+const serverPath = require.resolve('../dist/main/core/server-config');
+require.cache[serverPath] = {
+  id: serverPath,
+  filename: serverPath,
   loaded: true,
-  exports: { FREEFRAME_INGEST_URL: 'https://freeframe-ingest.example.test' },
+  exports: { apiUrl: () => configuredServer },
   paths: []
 };
 
@@ -42,7 +44,9 @@ try {
   const initial = config.status();
   assert.strictEqual(initial.configured, false, 'arranca sin configuración');
   assert.strictEqual(initial.encryptionAvailable, true, 'detecta el almacén seguro');
-  assert.strictEqual(initial.url, config.DEFAULT_URL, 'propone el relay oficial por defecto');
+  assert.strictEqual(initial.url, 'https://api.example.test/alerts/critical',
+    'propone el intermediario del servidor configurado');
+  assert.strictEqual(config.defaultUrl(), initial.url);
 
   assert.throws(() => config.save({ token: 'corto' }), /32 caracteres/,
     'rechaza tokens débiles');
@@ -59,7 +63,15 @@ try {
   assert(!raw.toString().includes(token), 'el archivo no contiene el token en texto plano');
   assert.strictEqual(fs.statSync(storedPath).mode & 0o777, 0o600, 'restringe permisos del archivo');
 
+  configuredServer = null;
+  assert.strictEqual(config.status().url, 'https://relay.test/alerts/critical',
+    'una dirección guardada no depende del servidor configurado');
+
   const cleared = config.clear();
+  assert.strictEqual(cleared.url, null, 'sin servidor configurado no se propone ninguna dirección');
+  assert.throws(() => config.save({ token }), /Configura el servidor/,
+    'sin servidor ni dirección propia no se puede activar');
+  configuredServer = 'https://api.example.test';
   assert.strictEqual(cleared.configured, false, 'elimina la configuración');
   assert(!fs.existsSync(storedPath), 'elimina el archivo cifrado');
 

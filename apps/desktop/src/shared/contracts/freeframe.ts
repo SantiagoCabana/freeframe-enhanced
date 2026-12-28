@@ -89,6 +89,18 @@ export interface FreeFrameSession {
   persisted: boolean;
 }
 
+/** Servidor de FreeFrame configurado en este equipo. */
+export interface FreeFrameServer {
+  apiUrl: string;
+  webUrl: string | null;
+}
+
+export interface ServerConfigResult {
+  server: FreeFrameServer;
+  /** True si el cambio de servidor cerró la sesión anterior. */
+  signedOut: boolean;
+}
+
 export interface FreeFrameStatus {
   loggedIn: boolean;
   canPersist: boolean;
@@ -96,6 +108,8 @@ export interface FreeFrameStatus {
   expired?: boolean;
   session?: FreeFrameSession | null;
   error?: string;
+  /** null mientras no se haya configurado ningún servidor. */
+  server?: FreeFrameServer | null;
 }
 
 export interface LoginCredentials {

@@ -810,6 +810,36 @@ async function checkIngestEndpoint(ingestUrl: string): Promise<{ available: bool
   }
 }
 
+/**
+ * Comprueba que una direccion es un servidor de FreeFrame y averigua su web.
+ *
+ * Se pregunta antes de guardar el servidor, sin token: asi una direccion mal
+ * escrita se detecta en el dialogo y no despues, al intentar entrar. La
+ * respuesta tambien trae la direccion de la web, que la app usa para los
+ * enlaces "Abrir en FreeFrame".
+ */
+async function probeServer(baseUrl: string): Promise<{ apiUrl: string; webUrl: string | null }> {
+  const apiUrl = validateServerUrl(baseUrl);
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(`${apiUrl}/hls-ingest/desktop-server`, {
+      method: 'GET',
+      redirect: 'manual'
+    }, 15000);
+  } catch {
+    throw new ApiError('No se pudo conectar con esa dirección. Revisa que esté bien escrita y que tengas conexión.', 0, null, true);
+  }
+  const body = await readBody(response);
+  const record = body && typeof body === 'object' ? body as JsonRecord : null;
+  if (!response.ok || !record || record.name !== 'FreeFrame') {
+    throw new ApiError('Esa dirección responde, pero no es un servidor de FreeFrame.', response.status, body);
+  }
+  // Solo una direccion web normal: se abre en el navegador del usuario.
+  const raw = typeof record.web_url === 'string' ? record.web_url.trim() : '';
+  const webUrl = /^https?:\/\/[^\s/?#@]+(\/[^\s?#]*)?$/i.test(raw) ? raw.replace(/\/+$/, '') : null;
+  return { apiUrl, webUrl };
+}
+
 /** Estado del sidecar sin autenticacion. Util para diagnosticar. */
 async function ingestHealth(ingestUrl: string): Promise<{ ok: boolean; status?: number; body?: unknown; reason?: string }> {
   const base = normalizeBaseUrl(ingestUrl);
@@ -833,6 +863,7 @@ module.exports = {
   ingestBase,
   describeError,
   fetchWithTimeout,
+  probeServer,
   login,
   refresh,
   authed,

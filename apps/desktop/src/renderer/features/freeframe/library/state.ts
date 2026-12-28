@@ -1,4 +1,4 @@
-import type { AssetSummary, ProjectSummary } from '../../../../shared/contracts/index.js';
+import type { AssetSummary, FreeFrameServer, ProjectSummary } from '../../../../shared/contracts/index.js';
 import { DEFAULT_VIEW, type Customization, type TrailStep, type ViewPreferences } from '../uploads-model.js';
 import type { AccountState, CurrentListing, ViewKind } from './types.js';
 
@@ -105,4 +105,12 @@ export function setViewPrefs(value: ViewPreferences): void {
 
 export function setMenuSeq(value: number): void {
   menuSeq = value;
+}
+
+// Servidor de FreeFrame elegido en Herramientas. `undefined` = todavia no se
+// pregunto; `null` = no hay ninguno configurado.
+export let server: FreeFrameServer | null | undefined = undefined;
+
+export function setServer(value: FreeFrameServer | null): void {
+  server = value;
 }

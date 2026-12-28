@@ -142,21 +142,28 @@ function logged(level, pattern) {
     assert.equal((await run(service,'0','Video redirigido')).phase,'error');
     assert(logged('error', /redirig/), 'registra la redireccion rechazada');
 
-    // Varias descargas a la vez: se encolan y se atienden de una en una.
-    mode = 'ok';
-    destination = path.join(root,'cola-1.mp4');
-    const first = await service.start('asset','0','Cola uno');
-    destination = path.join(root,'cola-2.mp4');
-    const second = await service.start('asset','0','Cola dos');
-    // La primera arranca al instante; la segunda espera turno.
-    assert.equal(first.phase,'downloading');
-    assert.equal(second.phase,'queued');
+    // Hasta tres descargas avanzan a la vez; la cuarta espera turno.
+    mode = 'slow';
+    const batch = [];
+    for (let i = 1; i <= 4; i++) {
+      destination = path.join(root,`cola-${i}.mp4`);
+      batch.push(await service.start('asset','0',`Cola ${i}`));
+    }
+    const phaseOf = (id) => service.snapshot().find((job) => job.id === id).phase;
+    assert.deepEqual(batch.slice(0, 3).map((job) => phaseOf(job.id)), ['downloading','downloading','downloading'],
+      'las tres primeras arrancan sin esperarse');
+    assert.equal(phaseOf(batch[3].id), 'queued', 'la cuarta espera a que se libere un turno');
     const live = service.snapshot().filter((job) => ['downloading','assembling','checking'].includes(job.phase));
-    assert.equal(live.length, 1, 'solo una descarga avanza a la vez');
-    assert.equal((await wait(service, first.id)).phase,'done');
-    assert.equal((await wait(service, second.id)).phase,'done');
-    assert(fs.statSync(path.join(root,'cola-1.mp4')).size > 0);
-    assert(fs.statSync(path.join(root,'cola-2.mp4')).size > 0);
+    assert.equal(live.length, 3, 'nunca avanzan mas de tres');
+    // Cancelar una de las que avanzan no frena a las otras.
+    assert.equal(service.cancel(batch[1].id), true);
+    assert.equal((await wait(service, batch[1].id)).phase,'cancelled');
+    for (const index of [0, 2, 3]) {
+      assert.equal((await wait(service, batch[index].id)).phase,'done');
+      assert(fs.statSync(path.join(root,`cola-${index + 1}.mp4`)).size > 0);
+    }
+    assert(!fs.existsSync(path.join(root,'cola-2.mp4')), 'la cancelada no deja archivo');
+    mode = 'ok';
 
     // Un destino que ya reservó otra fila se rechaza antes de encolar.
     destination = path.join(root,'duplicado.mp4');

@@ -28,6 +28,22 @@ def test_version_optional_and_validated(client):
     }
 
 
+@pytest.mark.parametrize('frontend, expected', [
+    ('https://web.example.test/', 'https://web.example.test'),
+    ('https://web.example.test/freeframe', 'https://web.example.test/freeframe'),
+    ('http://localhost:3000', 'http://localhost:3000'),
+    ('', None),
+    ('javascript:alert(1)', None),
+    ('https://user:secret@web.example.test', None),
+    ('https://web.example.test/?next=evil', None),
+])
+def test_server_identifies_itself_and_its_web(client, monkeypatch, frontend, expected):
+    monkeypatch.setattr(desktop.app_settings, 'frontend_url', frontend)
+    response = client.get('/hls-ingest/desktop-server')
+    assert response.status_code == 200
+    assert response.json() == {'name': 'FreeFrame', 'web_url': expected}
+
+
 @pytest.mark.parametrize('url', [
     'https://github.com/SantiagoCabana/freeframe-enhanced/releases/latest',
     'https://github.com/SantiagoCabana/freeframe-enhanced/releases/tag/desktop-v1.2.3',

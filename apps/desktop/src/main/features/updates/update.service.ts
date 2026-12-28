@@ -15,7 +15,7 @@ import type { UpdateStatus } from '../../../shared/contracts/updates.js';
 import { isAllowedUrl, isNewer, parsePublished } from './update-check';
 import type { PublishedVersion } from './update-check';
 
-const { FREEFRAME_INGEST_URL } = require('../../core/config');
+const serverConfig = require('../../core/server-config');
 const activityLog = require('../../core/activity-log');
 
 /** Seis horas: suficiente para que una version nueva llegue el mismo dia. */
@@ -30,6 +30,7 @@ let timer: NodeJS.Timeout | null = null;
 let published: PublishedVersion | null = null;
 let stopped = false;
 let announced = '';
+let unsubscribeServer: (() => void) | null = null;
 
 function current(): string {
   return app.getVersion();
@@ -67,8 +68,15 @@ export function sendSnapshot(): void {
 async function check(): Promise<void> {
   if (stopped) return;
   const before = status().available;
+  const server: string | null = serverConfig.apiUrl();
+  if (!server) {
+    // Sin servidor configurado no hay a quien preguntar.
+    published = null;
+    publish();
+    return;
+  }
   try {
-    const response = await fetch(`${FREEFRAME_INGEST_URL}/hls-ingest/desktop-version`, {
+    const response = await fetch(`${server}/hls-ingest/desktop-version`, {
       signal: AbortSignal.timeout(TIMEOUT_MS),
       redirect: 'manual'
     });
@@ -96,6 +104,8 @@ async function check(): Promise<void> {
 
 export function start(): void {
   if (timer || stopped) return;
+  // Al cambiar de servidor, la version publicada que se conocia ya no vale.
+  unsubscribeServer ??= serverConfig.onChange(() => { void check(); });
   timer = setTimeout(() => {
     timer = null;
     void check().finally(() => {
@@ -107,6 +117,8 @@ export function start(): void {
 
 export function stop(): void {
   stopped = true;
+  unsubscribeServer?.();
+  unsubscribeServer = null;
   if (timer) {
     clearTimeout(timer);
     clearInterval(timer);
