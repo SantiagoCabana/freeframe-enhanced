@@ -1,11 +1,7 @@
-"""The production web image reads its settings at runtime.
+"""The production web image guards the base path it was built for.
 
-Next inlines every `process.env.NEXT_PUBLIC_*` that is set when `next build`
-runs, into server code as well as the browser bundle. If the Dockerfile sets
-NEXT_PUBLIC_UPLOAD_CONCURRENCY at build, the server's read of it is frozen into
-the image and the value an operator puts in `.env.prod` is ignored. The base
-path is fixed at build too, so the image refuses to start when it is given a
-different one.
+The base path is fixed at build, so the image refuses to start when it is
+given a different one.
 """
 import re
 from pathlib import Path
@@ -21,13 +17,6 @@ def _instructions() -> list[str]:
         for line in WEB_DOCKERFILE.read_text().splitlines()
         if line.strip() and not line.strip().startswith("#")
     ]
-
-
-def test_web_dockerfile_does_not_bake_upload_concurrency():
-    offenders = [
-        line for line in _instructions() if "NEXT_PUBLIC_UPLOAD_CONCURRENCY" in line
-    ]
-    assert offenders == []
 
 
 def test_web_dockerfile_runs_base_path_guard():

@@ -26,6 +26,6 @@ export function LocaleProvider({ initialLocale, children }: { initialLocale: Loc
     }
   }
   return <LocaleContext.Provider value={{ locale, setLocale }}>
-    <NextIntlClientProvider locale={locale} messages={locale === 'es' ? es : en}>{children}</NextIntlClientProvider>
+    <NextIntlClientProvider locale={locale} timeZone="UTC" messages={locale === 'es' ? es : en}>{children}</NextIntlClientProvider>
   </LocaleContext.Provider>
 }

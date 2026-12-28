@@ -4,8 +4,7 @@
  * checked: this only names the account the server will act as, it does not
  * vouch for it. Decoding follows `hooks/use-sse.ts` `isExpiringSoon`.
  *
- * Kept free of imports so `auth.ts` can use it: `upload-owner.ts`, which
- * re-exports it, imports `auth.ts`.
+ * Kept free of imports so `auth.ts` can use it without a cycle.
  */
 export function subjectOf(token: string | null): string | null {
   if (!token) return null

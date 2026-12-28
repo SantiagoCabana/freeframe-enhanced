@@ -1,31 +1,26 @@
 /**
- * What the desktop app is converting and uploading shows in the Uploads panel,
- * next to this browser's own uploads: on Active while it is on its way, on
- * Failed for a day when it went wrong, never on Complete. The rows are short
- * (the video, where it goes, who sends it) and offer no actions: the work
- * happens on someone else's machine.
+ * The Uploads panel shows what the desktop app is converting and uploading:
+ * on Active while it is on its way, on Failed for a day when it went wrong.
+ * Complete lists the videos you uploaded recently. The web itself does not
+ * upload video, so the job rows offer no actions.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, within, fireEvent } from '@testing-library/react'
 import { render } from '@/test/render-with-locale'
-import type { DesktopJob } from '@/types'
-
-vi.stubGlobal(
-  'IntersectionObserver',
-  class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  },
-)
-
-vi.mock('@/lib/api', async (orig) => ({
-  ...(await orig<typeof import('@/lib/api')>()),
-  api: { post: vi.fn(), get: vi.fn().mockResolvedValue([]), patch: vi.fn() },
-}))
-vi.mock('swr', () => ({ default: () => ({ data: undefined }), mutate: vi.fn() }))
+import { render as renderBase } from '@testing-library/react'
+import { NextIntlClientProvider } from 'next-intl'
+import es from '@/messages/es.json'
+import type { AssetResponse, DesktopJob } from '@/types'
 
 const desktop = vi.hoisted(() => ({ jobs: [] as DesktopJob[], enabled: [] as boolean[] }))
+const owned = vi.hoisted(() => ({ assets: [] as unknown[], keys: [] as (string | null)[] }))
+
+vi.mock('swr', () => ({
+  default: (key: string | null) => {
+    owned.keys.push(key)
+    return { data: key ? owned.assets : undefined, isLoading: false }
+  },
+}))
 vi.mock('@/hooks/use-desktop-jobs', async (orig) => ({
   ...(await orig<typeof import('@/hooks/use-desktop-jobs')>()),
   useDesktopJobs: (enabled = true) => {
@@ -35,8 +30,7 @@ vi.mock('@/hooks/use-desktop-jobs', async (orig) => ({
 }))
 
 import { UploadsPanel } from '../uploads-panel'
-import { useUploadStore } from '@/stores/upload-store'
-import { signInAs, row } from '@/test/upload-session'
+import { useUploadsPanel } from '@/stores/uploads-panel-store'
 
 function job(overrides: Partial<DesktopJob> = {}): DesktopJob {
   return {
@@ -61,30 +55,74 @@ function job(overrides: Partial<DesktopJob> = {}): DesktopJob {
   }
 }
 
+function asset(id: string, status: string): AssetResponse {
+  return {
+    id,
+    project_id: 'p1',
+    name: `${id}.mp4`,
+    latest_version: { id: `v-${id}`, processing_status: status, created_at: new Date().toISOString() },
+  } as unknown as AssetResponse
+}
+
 const appRows = () => screen.queryAllByTestId('desktop-job-row')
 const tab = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
 const header = () => screen.getByRole('heading', { name: /^Uploads/ })
 
 function openPanel() {
-  useUploadStore.setState({ panelOpen: true, historyLoaded: true, historyHasMore: false })
+  useUploadsPanel.setState({ open: true })
   return render(<UploadsPanel />)
 }
 
 beforeEach(() => {
   desktop.jobs = []
   desktop.enabled = []
-  window.localStorage.clear()
-  useUploadStore.setState({ files: [], panelOpen: false, historyLoaded: true, historyHasMore: false })
-  signInAs('user-1')
+  owned.assets = []
+  owned.keys = []
+  useUploadsPanel.setState({ open: false })
 })
 
 describe('desktop app work in the Uploads panel', () => {
-  it('has no All tab: Active, Complete and Failed, opening on Active', () => {
+  it('has Active, Complete and Failed, opening on Active', () => {
     openPanel()
     expect(screen.queryByRole('button', { name: /^All/ })).toBeNull()
-    expect(tab('Active')).toBeInTheDocument()
+    expect(tab('Active')).toHaveAttribute('aria-pressed', 'true')
     expect(tab('Complete')).toBeInTheDocument()
     expect(tab('Failed')).toBeInTheDocument()
+  })
+
+  it('shows the Spanish empty states without a history-clearing action', () => {
+    useUploadsPanel.setState({ open: true })
+    renderBase(<NextIntlClientProvider locale="es" messages={es}><UploadsPanel /></NextIntlClientProvider>)
+    expect(screen.getByRole('heading', { name: 'Subidas' })).toBeInTheDocument()
+    expect(screen.getByText('No hay subidas en curso')).toBeInTheDocument()
+    fireEvent.click(tab('Completadas'))
+    expect(screen.getByText('No hay subidas completadas')).toBeInTheDocument()
+    fireEvent.click(tab('Fallidas'))
+    expect(screen.getByText('No hay subidas fallidas')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /clear|borrar|limpiar/i })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Cerrar subidas' })).toBeInTheDocument()
+  })
+
+  it('lists recently uploaded videos on Complete, linking to each, and only ready ones', () => {
+    owned.assets = [asset('done', 'ready'), asset('broken', 'failed')]
+    openPanel()
+    // Not asked for until the tab is opened.
+    expect(owned.keys.every((key) => key === null)).toBe(true)
+
+    fireEvent.click(tab('Complete'))
+    const rows = screen.getAllByTestId('completed-upload')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toHaveTextContent('done.mp4')
+    expect(rows[0]).toHaveAttribute('href', '/projects/p1/assets/done')
+    expect(appRows()).toHaveLength(0)
+  })
+
+  it('opening a completed video closes the panel', () => {
+    owned.assets = [asset('done', 'ready')]
+    openPanel()
+    fireEvent.click(tab('Complete'))
+    fireEvent.click(screen.getByTestId('completed-upload'))
+    expect(useUploadsPanel.getState().open).toBe(false)
   })
 
   it('lists a job on its way on Active, with where it goes and who sends it', () => {
@@ -152,27 +190,20 @@ describe('desktop app work in the Uploads panel', () => {
     expect(tab('Failed')).toHaveTextContent(/2$/)
   })
 
-  it('a failed browser upload also lights the red mark', () => {
-    useUploadStore.setState({ files: [row({ id: 'x', status: 'failed', error: 'No' })] })
-    openPanel()
-    expect(screen.getByTestId('failed-alert')).toBeInTheDocument()
-  })
-
   it('no red mark and no in-progress line when nothing failed or moves', () => {
     openPanel()
     expect(screen.queryByTestId('failed-alert')).toBeNull()
     expect(screen.queryByTestId('uploads-in-progress')).toBeNull()
   })
 
-  it('app jobs never show on Complete', () => {
-    desktop.jobs = [job(), job({ id: 'job-2', phase: 'cancelled' })]
-    openPanel()
-    fireEvent.click(tab('Complete'))
-    expect(appRows()).toHaveLength(0)
+  it('the close button and the backdrop close the panel', () => {
+    const { container } = openPanel()
+    fireEvent.click(screen.getByRole('button', { name: 'Close uploads' }))
+    expect(useUploadsPanel.getState().open).toBe(false)
+    expect(container).toBeEmptyDOMElement()
   })
 
   it('asks for the app queue only while the panel is open', () => {
-    useUploadStore.setState({ panelOpen: false })
     render(<UploadsPanel />)
     expect(desktop.enabled.every((on) => on === false)).toBe(true)
   })

@@ -1,12 +1,9 @@
 /**
- * The count on the sidebar's Uploads button is the uploads that are on their
- * way: waiting for a turn, starting, sending, or being processed. A resume that
- * is waiting for its turn is one of them -- it is `interrupted` in the store
- * until the turn comes, but the user has asked for it and it will move without
- * another click, which is what the badge tells them.
+ * The count on the sidebar's Uploads button is the desktop app work on its
+ * way: waiting, converting or uploading. The web itself does not upload video.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen, act } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { render } from '@/test/render-with-locale'
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/projects' }))
@@ -34,63 +31,29 @@ vi.mock('@/hooks/use-desktop-jobs', async (orig) => ({
 }))
 
 import { Sidebar } from '../sidebar'
-import { useUploadStore } from '@/stores/upload-store'
-import { signInAs, row } from '@/test/upload-session'
 
 const badge = () => screen.getByTitle('Uploads').textContent
 
 describe('the Uploads badge in the sidebar', () => {
   beforeEach(() => {
     desktop.jobs = []
-    useUploadStore.setState({ files: [] })
-    // The badge counts the signed-in account's uploads.
-    signInAs('u1')
   })
 
-  it('counts every upload on its way, including a resume waiting for its turn', () => {
-    useUploadStore.setState({
-      files: [
-        row({ id: 'queued', status: 'queued' }),
-        row({ id: 'starting', status: 'starting' }),
-        row({ id: 'uploading', status: 'uploading' }),
-        row({ id: 'processing', status: 'processing' }),
-        row({ id: 'waiting-resume', status: 'interrupted', queuedResume: true }),
-        // Not on their way: nothing moves them without a click, or it is not this tab's.
-        row({ id: 'stopped', status: 'interrupted' }),
-        row({ id: 'elsewhere', status: 'elsewhere' }),
-        row({ id: 'failed', status: 'failed' }),
-        row({ id: 'cancelled', status: 'cancelled' }),
-        row({ id: 'complete', status: 'complete' }),
-      ],
-    })
-
-    render(<Sidebar collapsed onToggle={() => {}} />)
-
-    expect(badge()).toBe('5')
-  })
-
-  it('follows a resume as it is cancelled and as its turn comes', () => {
-    useUploadStore.setState({ files: [row({ id: 'r', status: 'interrupted', queuedResume: true })] })
-    render(<Sidebar collapsed onToggle={() => {}} />)
-    expect(badge()).toBe('1')
-
-    act(() => {
-      useUploadStore.setState((s) => ({
-        files: s.files.map((f) => ({ ...f, queuedResume: undefined })),
-      }))
-    })
-    expect(badge()).toBe('')
-  })
-
-  it('counts the desktop app work on its way as well', () => {
-    useUploadStore.setState({ files: [row({ id: 'uploading', status: 'uploading' })] })
+  it('counts the desktop app work on its way, not what failed', () => {
     desktop.jobs = [
       { id: 'a', phase: 'converting', is_stalled: false },
       { id: 'b', phase: 'waiting', is_stalled: false },
-      { id: 'c', phase: 'failed', is_stalled: false },
+      { id: 'c', phase: 'uploading', is_stalled: false },
+      { id: 'd', phase: 'failed', is_stalled: false },
+      { id: 'e', phase: 'cancelled', is_stalled: false },
     ]
     render(<Sidebar collapsed onToggle={() => {}} />)
     expect(badge()).toBe('3')
+  })
+
+  it('shows nothing with nothing on its way', () => {
+    render(<Sidebar collapsed onToggle={() => {}} />)
+    expect(badge()).toBe('')
   })
 })
 
@@ -100,8 +63,6 @@ describe('the Uploads icon in the sidebar', () => {
 
   beforeEach(() => {
     desktop.jobs = []
-    useUploadStore.setState({ files: [] })
-    signInAs('u1')
   })
 
   it('stays still with nothing on its way', () => {
@@ -110,25 +71,19 @@ describe('the Uploads icon in the sidebar', () => {
     expect(icon().getAttribute('class')).not.toContain('animate-upload-rise')
   })
 
-  it('moves while this browser uploads, collapsed or not', () => {
-    useUploadStore.setState({ files: [row({ id: 'u', status: 'uploading' })] })
-    const { unmount } = render(<Sidebar collapsed onToggle={() => {}} />)
-    expect(button()).toHaveAttribute('data-uploading', 'true')
-    expect(icon().getAttribute('class')).toContain('animate-upload-rise')
-    unmount()
-
-    render(<Sidebar collapsed={false} onToggle={() => {}} />)
-    expect(screen.getByTestId('uploads-icon').getAttribute('class')).toContain('animate-upload-rise')
-  })
-
-  it('moves while the desktop app converts or uploads, not for an interrupted job', () => {
+  it('moves while the desktop app converts or uploads, collapsed or not, not for an interrupted job', () => {
     desktop.jobs = [{ id: 'a', phase: 'uploading', is_stalled: true }]
     const { unmount } = render(<Sidebar collapsed onToggle={() => {}} />)
     expect(icon().getAttribute('class')).not.toContain('animate-upload-rise')
     unmount()
 
     desktop.jobs = [{ id: 'a', phase: 'uploading', is_stalled: false }]
-    render(<Sidebar collapsed onToggle={() => {}} />)
+    const second = render(<Sidebar collapsed onToggle={() => {}} />)
+    expect(button()).toHaveAttribute('data-uploading', 'true')
     expect(icon().getAttribute('class')).toContain('animate-upload-rise')
+    second.unmount()
+
+    render(<Sidebar collapsed={false} onToggle={() => {}} />)
+    expect(screen.getByTestId('uploads-icon').getAttribute('class')).toContain('animate-upload-rise')
   })
 })

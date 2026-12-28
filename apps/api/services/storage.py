@@ -4,7 +4,6 @@ from sqlalchemy.orm import Session
 from ..models.asset import Asset, AssetVersion, MediaFile, ProcessingStatus
 from ..models.instance_settings import InstanceSettings
 from ..models.project import Project
-from ..schemas.upload import _format_bytes, part_count_error, part_size_for, upload_size_error
 
 
 def get_storage_limit(db: Session) -> int:
@@ -13,24 +12,10 @@ def get_storage_limit(db: Session) -> int:
     return row.storage_limit_bytes if row else 0
 
 
-def get_upload_part_size(db: Session) -> int:
-    """Non-creating read of the upload part size setting. 0 (or no row) == automatic."""
-    row = db.query(InstanceSettings).first()
-    return row.upload_part_size_bytes if row else 0
-
-
 def get_allow_original_downloads(db: Session) -> bool:
     """Non-creating read: may people outside a project download originals? No row == no."""
     row = db.query(InstanceSettings).first()
     return bool(row.allow_original_downloads) if row else False
-
-
-def choose_part_size(db: Session, file_size_bytes: int) -> tuple[int, str | None]:
-    """The part size a new upload is cut on, and why it cannot be uploaded at all
-    (a fixed size too small for 10,000 parts to hold the file), or None."""
-    configured = get_upload_part_size(db)
-    part_size = part_size_for(file_size_bytes, configured)
-    return part_size, part_count_error(file_size_bytes, part_size, fixed=bool(configured))
 
 
 def instance_storage_used_bytes(db: Session) -> int:
@@ -103,7 +88,7 @@ def project_storage_used_bytes_map(db: Session, project_ids) -> dict:
 #
 # NOT counted, because nothing in the database records their size: project
 # posters, instance branding logos, user avatars, the `watermarked/` renders
-# `apply_watermark` writes, and any object in the bucket that no live row points
+# the retired watermark task wrote, and any object in the bucket that no live row points
 # at (the orphan sweep's job). Comment attachments do record a size
 # (`comment_attachments.file_size_bytes`), and are still not counted here: this
 # figure is media, and adding another table to it would make the one definition
@@ -282,27 +267,3 @@ def instance_storage_totals(db: Session) -> dict:
         "unmeasured_files": int(row.unmeasured_files),
         "file_count": int(row.file_count),
     }
-
-
-def storage_cap_error(db: Session, incoming_bytes: int) -> str | None:
-    """Return an error detail if accepting `incoming_bytes` would exceed the instance
-    storage cap, else None. Limit 0 (unlimited) short-circuits before any usage query.
-
-    `incoming_bytes` is the original being uploaded, so the cap is soft by one
-    transcode: the renditions that upload will produce are not known yet and are
-    counted only once the job has measured them. An instance can therefore end
-    up a little over its cap, after which the next upload is refused.
-    """
-    limit = get_storage_limit(db)
-    if not limit:
-        return None
-    used = instance_storage_used_bytes(db)
-    if used + incoming_bytes > limit:
-        return f"Storage limit reached — {_format_bytes(used)} of {_format_bytes(limit)} used"
-    return None
-
-
-def upload_guard_error(db: Session, file_size_bytes: int) -> str | None:
-    """Combined pre-upload guard: the per-file cap (env `MAX_UPLOAD_BYTES`) first, then the
-    instance-wide storage cap (DB). Returns the first error message, or None if both pass."""
-    return upload_size_error(file_size_bytes) or storage_cap_error(db, file_size_bytes)

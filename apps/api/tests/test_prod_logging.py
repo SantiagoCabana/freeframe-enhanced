@@ -1,8 +1,6 @@
 """Production logging wiring (#262).
 
-The prod compose used to run every Celery service at --loglevel=warning, which
-dropped every INFO outcome line the maintenance tasks write, and gunicorn ran
-without an access log. Turning the access log on writes request URLs, and some
+gunicorn used to run without an access log. Turning the access log on writes request URLs, and some
 of ours carry credentials in the query string (?token= on /hls and /events,
 ?share_session= on share routes), so the API strips query strings from
 uvicorn's access records.
@@ -14,37 +12,24 @@ from pathlib import Path
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-PROD_COMPOSE = REPO_ROOT / "docker-compose.prod.yml"
+DEPLOY_COMPOSE = REPO_ROOT / "docker-compose.yml"
 API_DOCKERFILE = REPO_ROOT / "apps/api/Dockerfile.prod"
-CELERY_SERVICES = ("email_worker", "maintenance_worker", "beat")
 
 
-def _prod_services():
-    return yaml.safe_load(PROD_COMPOSE.read_text())["services"]
+def _deploy_services():
+    return yaml.safe_load(DEPLOY_COMPOSE.read_text())["services"]
 
 
 def _tokens(command: str) -> list[str]:
     tokens = shlex.split(command)
-    # The prod compose wraps the real command in `sh -c "..."`.
+    # The deploy compose wraps the real command in `sh -c "..."`.
     if tokens[:2] == ["sh", "-c"]:
         tokens = shlex.split(tokens[2])
     return tokens
 
 
-def _loglevel(command: str) -> str:
-    [level] = [t.split("=", 1)[1] for t in _tokens(command) if t.startswith("--loglevel=")]
-    return level
-
-
-def test_prod_celery_services_default_to_info_and_are_overridable():
-    services = _prod_services()
-    for name in CELERY_SERVICES:
-        # `$$` is compose's escape for a literal `$`, so sh expands it from .env.prod.
-        assert _loglevel(services[name]["command"]) == "$${CELERY_LOGLEVEL:-info}", name
-
-
-def test_prod_compose_gunicorn_writes_an_access_log():
-    tokens = _tokens(_prod_services()["api"]["command"])
+def test_deploy_compose_gunicorn_writes_an_access_log():
+    tokens = _tokens(_deploy_services()["api"]["command"])
     gunicorn = tokens[tokens.index("gunicorn"):]
     i = gunicorn.index("--access-logfile")
     assert gunicorn[i + 1] == "-"

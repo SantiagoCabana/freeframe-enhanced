@@ -3,14 +3,11 @@
 import * as React from "react";
 import { usePathname } from "next/navigation";
 import { useAuthStore } from "@/stores/auth-store";
-import { useUploadStore } from "@/stores/upload-store";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
 import { CommandPalette } from "@/components/layout/command-palette";
 import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
 import { UploadsPanel } from "@/components/layout/uploads-panel";
-import { UploadSSEBridge } from "@/components/layout/upload-sse-bridge";
-import { useUploadLeaveGuard } from "@/hooks/use-upload-leave-guard";
 import { refuseFileDrag } from "@/lib/drag";
 import { cn } from "@/lib/utils";
 import { MEDIA_MD } from "@/hooks/use-media-query";
@@ -31,18 +28,13 @@ export default function DashboardLayout({
     if (!window.matchMedia(MEDIA_MD).matches) setSidebarCollapsed(true);
   }, []);
   const { fetchUser } = useAuthStore();
-  const fetchHistory = useUploadStore((s) => s.fetchHistory);
-
-  // Ask the browser to confirm before the tab goes away with uploads in it.
-  useUploadLeaveGuard();
 
   // The asset viewer renders its own top bar.
   const isAssetViewer = /\/projects\/[^/]+\/assets\/[^/]+/.test(pathname);
 
   React.useEffect(() => {
     fetchUser();
-    fetchHistory();
-  }, [fetchUser, fetchHistory]);
+  }, [fetchUser]);
 
   // Global keyboard shortcut for command palette
   React.useEffect(() => {
@@ -84,7 +76,6 @@ export default function DashboardLayout({
       </main>
 
       <UploadsPanel railCollapsed={sidebarCollapsed} />
-      <UploadSSEBridge />
       <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
       <KeyboardShortcuts standalone />
     </div>

@@ -37,19 +37,17 @@ vi.mock('swr', () => ({ default: () => ({ data: undefined }), mutate: vi.fn() })
 vi.mock('@/lib/api', () => ({ api: { get: vi.fn().mockResolvedValue([]), post: vi.fn() } }))
 
 import { Sidebar } from '../sidebar'
-import { useUploadStore } from '@/stores/upload-store'
-import { signInAs } from '@/test/upload-session'
+import { useUploadsPanel } from '@/stores/uploads-panel-store'
 
 beforeEach(() => {
-  signInAs('u1')
-  useUploadStore.setState({ files: [], panelOpen: true })
+  useUploadsPanel.setState({ open: true })
 })
 
 describe('the rail with the uploads panel open', () => {
   it('does not show the duplicate notifications button', () => {
     render(<Sidebar collapsed onToggle={() => {}} />)
     expect(screen.queryByTitle('Notifications')).toBeNull()
-    expect(useUploadStore.getState().panelOpen).toBe(true)
+    expect(useUploadsPanel.getState().open).toBe(true)
   })
 
   it('a nav link closes the panel as it navigates', () => {
@@ -57,7 +55,7 @@ describe('the rail with the uploads panel open', () => {
 
     fireEvent.click(screen.getByTitle('My library'))
 
-    expect(useUploadStore.getState().panelOpen).toBe(false)
+    expect(useUploadsPanel.getState().open).toBe(false)
   })
 
   it('Profile in the account menu closes the panel as it navigates', () => {
@@ -66,7 +64,7 @@ describe('the rail with the uploads panel open', () => {
     fireEvent.pointerDown(screen.getByTitle('Ada'), { button: 0, ctrlKey: false })
     fireEvent.click(screen.getByRole('menuitem', { name: 'Profile' }))
 
-    expect(useUploadStore.getState().panelOpen).toBe(false)
+    expect(useUploadsPanel.getState().open).toBe(false)
   })
 
   it('Uploads still toggles the panel shut', () => {
@@ -74,6 +72,6 @@ describe('the rail with the uploads panel open', () => {
 
     fireEvent.click(screen.getByTitle('Uploads'))
 
-    expect(useUploadStore.getState().panelOpen).toBe(false)
+    expect(useUploadsPanel.getState().open).toBe(false)
   })
 })

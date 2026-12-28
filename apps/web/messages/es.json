@@ -1,5 +1,22 @@
 {
-  "home": { "recent": "Videos recientes", "loading": "Cargando videos…", "error": "No se pudieron cargar los videos recientes.", "empty": "Todavía no hay videos recientes.", "previous": "Videos anteriores", "next": "Videos siguientes", "duration": "Duración", "videoMenu": "Menú de {name}", "openVideo": "Abrir {name}", "library": "Mi biblioteca", "myProjects": "Mis proyectos", "sharedProjects": "Compartidos conmigo", "publicProjects": "Proyectos públicos", "newProject": "Nuevo proyecto", "noProjects": "Aún no hay proyectos", "noProjectsDescription": "Crea tu primer proyecto para organizar tus archivos.", "createFirst": "Crea tu primer proyecto", "organize": "Organiza y revisa tus archivos", "createDescription": "Crea un proyecto para organizar tus archivos.", "projectName": "Nombre del proyecto", "projectPlaceholder": "Por ejemplo, campaña de marca", "description": "Descripción", "optionalDescription": "Descripción opcional…", "cancel": "Cancelar", "create": "Crear proyecto", "nameRequired": "El nombre del proyecto es obligatorio.", "createFailed": "No se pudo crear el proyecto." },
+  "uploadsPanel": {
+    "title": "Subidas",
+    "active": "En curso",
+    "complete": "Completadas",
+    "failed": "Fallidas",
+    "desktopApp": "Aplicación de escritorio",
+    "appCount": "{count} en la app",
+    "close": "Cerrar subidas",
+    "somethingFailed": "Hay una subida fallida",
+    "emptyActive": "No hay subidas en curso",
+    "emptyComplete": "No hay subidas completadas",
+    "emptyFailed": "No hay subidas fallidas",
+    "emptyActiveHint": "Aquí aparecen los videos que la aplicación de escritorio está preparando o subiendo.",
+    "emptyCompleteHint": "Los videos que subiste recientemente aparecerán aquí.",
+    "emptyFailedHint": "Las subidas fallidas o canceladas en la aplicación de escritorio aparecerán aquí."
+  },
+
+  "home": { "recent": "Videos recientes", "loading": "Cargando videos…", "error": "No se pudieron cargar los videos recientes.", "empty": "Todavía no hay videos recientes.", "previous": "Videos anteriores", "next": "Videos siguientes", "duration": "Duración", "videoMenu": "Menú de {name}", "openVideo": "Abrir {name}", "library": "Mi biblioteca", "myProjects": "Mis proyectos", "sharedProjects": "Compartidos conmigo", "publicProjects": "Proyectos públicos", "newProject": "Nuevo proyecto", "noProjects": "Aún no hay proyectos", "noProjectsDescription": "Crea tu primer proyecto para organizar tus archivos.", "createFirst": "Crea tu primer proyecto", "organize": "Organiza y revisa tus archivos", "createDescription": "Crea un proyecto para organizar tus archivos.", "projectName": "Nombre del proyecto", "projectPlaceholder": "Por ejemplo, campaña de marca", "description": "Descripción", "optionalDescription": "Descripción opcional…", "cancel": "Cancelar", "create": "Crear proyecto", "nameRequired": "El nombre del proyecto es obligatorio.", "createFailed": "No se pudo crear el proyecto.", "projectsError": "No se pudieron cargar los proyectos", "projectsErrorHint": "Revisa tu conexión e inténtalo de nuevo. No se eliminó nada.", "retry": "Reintentar" },
   "library": {
     "sortedBy": "Ordenar por",
     "custom": "Personalizado",
@@ -38,7 +55,6 @@
     "shareLinks": "Enlaces compartidos",
     "recentlyDeleted": "Eliminados recientemente",
     "projectMenu": "Menú del proyecto",
-    "upload": "Subir",
     "selectAll": "Seleccionar todo",
     "itemCount": "{count, plural, one {# elemento} other {# elementos}}",
     "libraryContents": "Contenido de la biblioteca",
@@ -54,7 +70,13 @@
     "desktopJobsFailed": "Falló",
     "desktopJobsCancelled": "Cancelado",
     "desktopJobsApp": "App",
-    "menu": "Menú de {name}", "select": "Seleccionar {name}", "deselect": "Deseleccionar {name}", "download": "Descargar", "copyAssetUrl": "Copiar enlace interno", "rename": "Renombrar", "delete": "Eliminar", "createShareLink": "Crear enlace compartido"
+    "menu": "Menú de {name}", "select": "Seleccionar {name}", "deselect": "Deseleccionar {name}", "download": "Descargar", "copyAssetUrl": "Copiar enlace interno", "rename": "Renombrar", "delete": "Eliminar", "createShareLink": "Crear enlace compartido",
+    "emptyProject": "Este proyecto aún no tiene videos",
+    "emptyFolder": "Esta carpeta está vacía",
+    "emptyHint": "Los videos subidos desde la aplicación de escritorio aparecerán aquí.",
+    "loadFailed": "No se pudo cargar esta carpeta",
+    "loadFailedHint": "Revisa tu conexión e inténtalo de nuevo. No se eliminó nada.",
+    "retry": "Reintentar"
   },
   "navigation": {
     "library": "Mi biblioteca",
@@ -81,7 +103,6 @@
     "hidePanel": "Ocultar panel",
     "projects": "Proyectos",
     "new": "Nuevo",
-    "upload": "Subir",
     "breadcrumbs": "Ruta de navegación"
   },
   "language": {

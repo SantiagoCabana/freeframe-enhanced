@@ -14,9 +14,8 @@ logger = logging.getLogger(__name__)
 # store can't hang app startup for boto3's default ~60s (deploy-test finding #6).
 _STARTUP_S3_CONFIG = Config(connect_timeout=5, read_timeout=10, retries={"max_attempts": 2})
 
-# HeadObject runs on the request path: /upload/complete asks it on every retry and
-# /upload/abort on every cancellation, both of which the global rate limiter
-# exempts. Boto3's defaults there are ~60s per attempt with five attempts behind
+# HeadObject runs on the request path (avatar and thumbnail confirmation) and in
+# the reaper. Boto3's defaults there are ~60s per attempt with five attempts behind
 # them, which is minutes of a held threadpool slot and an open transaction for a
 # single request, and enough concurrent ones exhaust the connection pool.
 #
@@ -25,22 +24,8 @@ _STARTUP_S3_CONFIG = Config(connect_timeout=5, read_timeout=10, retries={"max_at
 # abandoned than waited on.
 _PROBE_S3_CONFIG = Config(connect_timeout=3, read_timeout=5, retries={"max_attempts": 2})
 
-# CreateMultipartUpload is the one storage call a user waits on before a single
-# byte is sent, so a store that cannot answer must fail in seconds, not in boto3's
-# default ~60 s per attempt. It must also be sent exactly once: `max_attempts`
-# counts retries *after* the first request, so any value of it would resend a
-# non-idempotent call and could leave a second multipart upload behind. Only
-# `total_max_attempts` (the first request included) pins it to one. The caller
-# turns the failure into a coded 503 and the browser decides whether to retry.
-_INITIATE_S3_CONFIG = Config(connect_timeout=5, read_timeout=10, retries={"total_max_attempts": 1})
-
-# AbortMultipartUpload runs on every cancel and discard. On the shared client a
-# store that hangs rather than refuses held the request for ~310 s (measured with
-# the storage container paused), and a burst of cancels held that many threads
-# (#523). The route turns a store it cannot reach into a 503 with Retry-After, so
-# this only has to get there in seconds. The first request and one retry: a
-# repeat of an abort whose answer was lost finds NoSuchUpload, which the route
-# reads as gone.
+# AbortMultipartUpload on the shared client held a hanging store for ~310 s
+# (measured with the storage container paused; #523), so it gets short timeouts.
 #
 # The stale-upload reaper (tasks/cleanup_tasks.py) aborts through this client
 # too, and wraps each call in `_safe`, so a timeout there is logged and swallowed
@@ -128,16 +113,6 @@ def _get_probe_client():
     off would turn a working upload into a failure.
     """
     return _build_s3_client(_PROBE_S3_CONFIG)
-
-@lru_cache(maxsize=1)
-def _get_initiate_client():
-    """Client for starting a multipart upload (see _INITIATE_S3_CONFIG).
-
-    Separate from `get_s3_client` for the same reason as the probe client: its
-    short, single-shot settings would be wrong for the calls that legitimately take
-    minutes, such as completing a large multipart upload.
-    """
-    return _build_s3_client(_INITIATE_S3_CONFIG)
 
 @lru_cache(maxsize=1)
 def _get_abort_client():
@@ -345,45 +320,6 @@ def media_storage_class_args() -> dict:
     """
     return {"StorageClass": settings.s3_storage_class} if settings.s3_storage_class else {}
 
-def create_multipart_upload(s3_key: str, content_type: str) -> str:
-    """Initiate a multipart upload and return the upload_id.
-
-    The storage class is fixed here, for the whole object: the part uploads the
-    browser sends afterwards carry none.
-    """
-    s3 = _get_initiate_client()
-    response = s3.create_multipart_upload(
-        Bucket=settings.s3_bucket,
-        Key=s3_key,
-        ContentType=content_type,
-        **media_storage_class_args(),
-    )
-    return response["UploadId"]
-
-def presign_upload_part(s3_key: str, upload_id: str, part_number: int, expires_in: int = 3600) -> str:
-    """Return a presigned URL for uploading a single part."""
-    s3 = _get_presign_client()
-    return s3.generate_presigned_url(
-        "upload_part",
-        Params={
-            "Bucket": settings.s3_bucket,
-            "Key": s3_key,
-            "UploadId": upload_id,
-            "PartNumber": part_number,
-        },
-        ExpiresIn=expires_in,
-    )
-
-def complete_multipart_upload(s3_key: str, upload_id: str, parts: list[dict]) -> None:
-    """Complete a multipart upload. `parts` is a list of {"PartNumber": int, "ETag": str}."""
-    s3 = get_s3_client()
-    s3.complete_multipart_upload(
-        Bucket=settings.s3_bucket,
-        Key=s3_key,
-        UploadId=upload_id,
-        MultipartUpload={"Parts": parts},
-    )
-
 def abort_multipart_upload(s3_key: str, upload_id: str) -> None:
     """Abort a multipart upload and clean up uploaded parts."""
     s3 = _get_abort_client()
@@ -392,15 +328,6 @@ def abort_multipart_upload(s3_key: str, upload_id: str) -> None:
         Key=s3_key,
         UploadId=upload_id,
     )
-
-
-class MultipartUploadGone(Exception):
-    """The multipart upload no longer exists.
-
-    Either it was already completed — the usual cause is a retry after the
-    response to the first CompleteMultipartUpload was lost — or the stale-upload
-    reaper aborted it. HeadObject on the key tells the two apart.
-    """
 
 
 class ObjectSizeUnavailable(Exception):
@@ -412,78 +339,9 @@ class ObjectSizeUnavailable(Exception):
     """
 
 
-class MultipartListingUnsupported(Exception):
-    """The storage backend does not implement ListParts.
-
-    Every backend we test against does, but "S3-compatible" is a wide claim and
-    the upload must still complete on one that does not, so callers fall back to
-    the parts list the client reported.
-    """
-
-
 # `NoSuchKey` and a bare 404 are here because backends disagree about which one
 # an unknown UploadId produces; tusd special-cases the same set for the same reason.
 UPLOAD_GONE_CODES = {"NoSuchUpload", "NoSuchKey", "404", "NotFound"}
-# Deliberately narrow. A generic 400 such as `InvalidRequest` is not a statement about
-# what a backend implements, and treating it as one would quietly downgrade a malformed
-# request into trusting a parts list we cannot verify.
-_LISTING_UNSUPPORTED_CODES = {"NotImplemented", "MethodNotAllowed"}
-
-
-def list_upload_parts(s3_key: str, upload_id: str) -> list[dict]:
-    """Every part the backend currently holds for an in-progress multipart upload.
-
-    Returns dicts of PartNumber / ETag / Size, ascending by part number, paginated
-    to exhaustion. At the 10 MB chunk size one page covers ~9.8 GB on AWS, but
-    "no size cap by default" means more is reachable, and page size is a backend
-    decision (MinIO defaults to 10000 per page where AWS uses 1000), so the loop
-    is not optional.
-
-    Raises MultipartUploadGone or MultipartListingUnsupported; see those docstrings.
-    """
-    s3 = get_s3_client()
-    parts: list[dict] = []
-    previous_marker = None
-    kwargs = {"Bucket": settings.s3_bucket, "Key": s3_key, "UploadId": upload_id}
-    while True:
-        try:
-            resp = s3.list_parts(**kwargs)
-        except ClientError as e:
-            code = str(e.response.get("Error", {}).get("Code", ""))
-            if code in UPLOAD_GONE_CODES:
-                raise MultipartUploadGone(s3_key) from e
-            if code in _LISTING_UNSUPPORTED_CODES:
-                raise MultipartListingUnsupported(code) from e
-            raise
-        for p in resp.get("Parts", []):
-            parts.append({
-                "PartNumber": p["PartNumber"],
-                "ETag": p["ETag"],
-                "Size": p.get("Size"),
-            })
-        if not resp.get("IsTruncated"):
-            break
-        marker = resp.get("NextPartNumberMarker")
-        # Only ever echo back the backend's own marker. MinIO resolves a marker
-        # naming a part number it does not hold to an empty page rather than to
-        # the next part, so a synthesized one silently truncates the listing —
-        # and concurrent uploads produce exactly the gaps that would trigger it.
-        #
-        # The marker must also strictly advance. A backend that keeps setting
-        # IsTruncated while handing back the same marker would otherwise spin inside
-        # a request handler indefinitely; refusing to stand still costs nothing.
-        if marker in (None, "", 0):
-            break
-        if previous_marker is not None and marker <= previous_marker:
-            logger.warning(
-                "list_parts for %s stopped early: marker %r did not advance past %r",
-                s3_key, marker, previous_marker,
-            )
-            break
-        previous_marker = marker
-        kwargs["PartNumberMarker"] = marker
-    parts.sort(key=lambda p: p["PartNumber"])
-    return parts
 
 
 def head_object_size(s3_key: str) -> int | None:

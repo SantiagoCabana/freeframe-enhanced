@@ -27,7 +27,7 @@ export function setTokens(access: string, refresh: string): void {
 
 /**
  * Set when the session is ended on purpose, so the leave-page warning
- * (`hooks/use-upload-leave-guard.ts`) stays quiet for the navigation to /login
+ * (`hooks/use-unsaved-changes-guard.tsx`) stays quiet for the navigation to /login
  * that follows. Never cleared in a real page: the next thing that happens to
  * this document is that it goes away. If it does not (the load is aborted, or
  * the page comes back from the back/forward cache), `isLeaveGuardSuppressed`
@@ -69,16 +69,14 @@ export function onSessionEnded(cb: () => void): () => void {
  * Ends the session in this tab: the tokens go and the page loads /login.
  *
  * Every caller means it. A refresh the server refused, or one with no token to
- * send, ends the session by force, and a Log out has already asked about the
- * uploads it would stop (`components/layout/sidebar.tsx`). Either way the
- * tokens are gone before the page leaves, so the browser's "Leave site?"
- * prompt has nothing to offer: "Stay" would leave a tab with no session that
- * signs itself out again on the next request. The flag is set before the
- * navigation, every time.
+ * send, ends the session by force, and a Log out is chosen from the account
+ * menu (`components/layout/sidebar.tsx`). Either way the tokens are gone
+ * before the page leaves, so the browser's "Leave site?" prompt has nothing to
+ * offer: "Stay" would leave a tab with no session that signs itself out again
+ * on the next request. The flag is set before the navigation, every time.
  *
  * `onSessionEnded` listeners run once the tokens are gone and before the
- * navigation: the upload store saves the files it holds only in memory. A
- * listener that throws does not keep the page from leaving.
+ * navigation. A listener that throws does not keep the page from leaving.
  */
 export function clearTokens(): void {
   if (typeof window === 'undefined') return

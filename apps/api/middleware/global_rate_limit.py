@@ -36,8 +36,8 @@ class GlobalRateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
 
-        # Skip exempt paths — uploads are auth-gated and have their own flow control
-        if path in EXEMPT_PATHS or path.startswith("/stream/") or path.startswith("/upload/"):
+        # Skip exempt paths
+        if path in EXEMPT_PATHS or path.startswith("/stream/"):
             return await call_next(request)
 
         # Determine identity: user_id from JWT or IP

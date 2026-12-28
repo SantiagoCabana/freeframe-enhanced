@@ -3,11 +3,9 @@
  *
  * The project page closed its own element and stopped there, which is not the
  * page a user sees: the header, the sidebar rail and the attribution badge are
- * siblings of it, not parts of it. The badge is the sharp one -- an `<a href>`
- * floating over the bottom-right of the very asset area that advertises itself
- * as a drop target, on every deployment that has not turned the credit off.
- * Releasing a `.mov` a few pixels off it navigated the tab to `file:///...`
- * and took the session with it.
+ * siblings of it, not parts of it. Uploads happen in the desktop app, so
+ * nothing in the web accepts a file: releasing a `.mov` anywhere must not
+ * navigate the tab to `file:///...` and take the session with it.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
@@ -15,16 +13,6 @@ import { render, screen, fireEvent } from '@testing-library/react'
 vi.mock('next/navigation', () => ({ usePathname: () => '/projects/p1' }))
 vi.mock('@/stores/auth-store', () => ({
   useAuthStore: () => ({ fetchUser: vi.fn() }),
-}))
-vi.mock('@/stores/upload-store', () => ({
-  // `files` and the two helpers are what the leave guard the shell mounts
-  // reads; with no uploads it stays disarmed.
-  useUploadStore: (select?: (s: object) => unknown) => {
-    const state = { fetchHistory: vi.fn(), files: [] }
-    return select ? select(state) : state
-  },
-  visibleFiles: (s: { files: unknown[] }) => s.files,
-  wouldStopOnLeave: () => false,
 }))
 vi.mock('@/components/layout/sidebar', () => ({
   Sidebar: () => <div data-testid="rail">rail</div>,
@@ -34,7 +22,6 @@ vi.mock('@/components/layout/header', () => ({
 }))
 vi.mock('@/components/layout/command-palette', () => ({ CommandPalette: () => null }))
 vi.mock('@/components/layout/uploads-panel', () => ({ UploadsPanel: () => null }))
-vi.mock('@/components/layout/upload-sse-bridge', () => ({ UploadSSEBridge: () => null }))
 vi.mock('@/components/shared/powered-by-badge', () => ({
   PoweredByBadge: () => <a data-testid="badge" href="/">Powered by FreeFrame</a>,
 }))

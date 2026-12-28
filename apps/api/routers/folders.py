@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..middleware.auth import get_current_user
-from ..models.asset import Asset, AssetVersion, ProcessingStatus
+from ..models.asset import Asset, AssetType, AssetVersion, MediaFile, ProcessingStatus
 from ..models.folder import Folder
 from ..models.project import Project, ProjectRole
 from ..models.user import User
@@ -38,6 +38,8 @@ from ..services.permissions import (
     require_project_role,
     require_project_visible,
 )
+from ..services.s3_service import generate_presigned_get_url
+from .assets import _UNVIEWABLE_STATUSES
 
 router = APIRouter(tags=["folders"])
 
@@ -122,26 +124,85 @@ def _get_descendant_ids(db: Session, folder_id: uuid.UUID) -> list[uuid.UUID]:
     return descendants
 
 
-def _compute_item_count(db: Session, folder_id: uuid.UUID) -> int:
-    """Count immediate subfolders + assets in a folder."""
-    subfolder_count = (
-        db.query(func.count(Folder.id))
-        .filter(Folder.parent_id == folder_id, Folder.deleted_at.is_(None))
-        .scalar()
-        or 0
+def _item_counts(db: Session, folder_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    """Immediate live subfolders + live assets per folder, in two grouped queries."""
+    if not folder_ids:
+        return {}
+    counts = dict(
+        db.query(Folder.parent_id, func.count(Folder.id))
+        .filter(Folder.parent_id.in_(folder_ids), Folder.deleted_at.is_(None))
+        .group_by(Folder.parent_id)
+        .all()
     )
-    asset_count = (
-        db.query(func.count(Asset.id))
-        .filter(Asset.folder_id == folder_id, Asset.deleted_at.is_(None))
-        .scalar()
-        or 0
+    for folder_id, n in (
+        db.query(Asset.folder_id, func.count(Asset.id))
+        .filter(Asset.folder_id.in_(folder_ids), Asset.deleted_at.is_(None))
+        .group_by(Asset.folder_id)
+        .all()
+    ):
+        counts[folder_id] = counts.get(folder_id, 0) + n
+    return counts
+
+
+def _preview_thumbnails(
+    db: Session, folder_ids: list[uuid.UUID], per_folder: int = 3,
+) -> dict[uuid.UUID, list[str]]:
+    """Signed cover URLs of the newest assets in each folder, in one query.
+
+    The cover is the one the asset's own card shows: from its newest viewable
+    version. Audio is skipped, its thumbnail key holds waveform JSON.
+    """
+    if not folder_ids:
+        return {}
+    in_folders = select(Asset.id).where(
+        Asset.folder_id.in_(folder_ids),
+        Asset.deleted_at.is_(None),
+        Asset.asset_type != AssetType.audio,
     )
-    return subfolder_count + asset_count
+    shown = (
+        select(
+            AssetVersion.asset_id,
+            AssetVersion.id.label("version_id"),
+            func.row_number().over(
+                partition_by=AssetVersion.asset_id,
+                order_by=AssetVersion.version_number.desc(),
+            ).label("rank"),
+        )
+        .where(
+            AssetVersion.asset_id.in_(in_folders),
+            AssetVersion.deleted_at.is_(None),
+            AssetVersion.processing_status.notin_(_UNVIEWABLE_STATUSES),
+        )
+        .subquery()
+    )
+    ranked = (
+        select(
+            Asset.folder_id,
+            MediaFile.s3_key_thumbnail,
+            func.row_number().over(
+                partition_by=Asset.folder_id,
+                order_by=(Asset.created_at.desc(), Asset.id),
+            ).label("pos"),
+        )
+        .select_from(Asset)
+        .join(shown, (shown.c.asset_id == Asset.id) & (shown.c.rank == 1))
+        .join(MediaFile, MediaFile.version_id == shown.c.version_id)
+        .where(MediaFile.s3_key_thumbnail.isnot(None))
+        .subquery()
+    )
+    previews: dict[uuid.UUID, list[str]] = {}
+    for folder_id, key in db.execute(
+        select(ranked.c.folder_id, ranked.c.s3_key_thumbnail)
+        .where(ranked.c.pos <= per_folder)
+        .order_by(ranked.c.folder_id, ranked.c.pos)
+    ):
+        previews.setdefault(folder_id, []).append(generate_presigned_get_url(key))
+    return previews
 
 
 def _folder_to_response(db: Session, folder: Folder) -> FolderResponse:
     resp = FolderResponse.model_validate(folder)
-    resp.item_count = _compute_item_count(db, folder.id)
+    resp.item_count = _item_counts(db, [folder.id]).get(folder.id, 0)
     return resp
 
 
@@ -311,7 +372,17 @@ def list_folders(
         query = query.filter(Folder.parent_id == uuid.UUID(parent_id))
 
     folders = query.order_by(Folder.created_at.desc()).all()
-    return [_folder_to_response(db, f) for f in folders]
+    # Batched: one query per folder made a 30-folder level cost 60+ round trips.
+    folder_ids = [f.id for f in folders]
+    counts = _item_counts(db, folder_ids)
+    previews = _preview_thumbnails(db, folder_ids)
+    result = []
+    for f in folders:
+        resp = FolderResponse.model_validate(f)
+        resp.item_count = counts.get(f.id, 0)
+        resp.thumbnail_urls = previews.get(f.id, [])
+        result.append(resp)
+    return result
 
 
 @router.get("/projects/{project_id}/folder-tree", response_model=list[FolderTreeNode])
@@ -329,22 +400,7 @@ def get_folder_tree(
         .all()
     )
 
-    # Batch-compute item counts (avoid N+1 queries)
-    folder_ids = [f.id for f in all_folders]
-
-    subfolder_counts = dict(
-        db.query(Folder.parent_id, func.count(Folder.id))
-        .filter(Folder.parent_id.in_(folder_ids), Folder.deleted_at.is_(None))
-        .group_by(Folder.parent_id)
-        .all()
-    ) if folder_ids else {}
-
-    asset_counts = dict(
-        db.query(Asset.folder_id, func.count(Asset.id))
-        .filter(Asset.folder_id.in_(folder_ids), Asset.deleted_at.is_(None))
-        .group_by(Asset.folder_id)
-        .all()
-    ) if folder_ids else {}
+    counts = _item_counts(db, [f.id for f in all_folders])
 
     # Build tree in Python
     folder_map: dict[uuid.UUID, FolderTreeNode] = {}
@@ -353,7 +409,7 @@ def get_folder_tree(
             id=f.id,
             name=f.name,
             parent_id=f.parent_id,
-            item_count=(subfolder_counts.get(f.id, 0) + asset_counts.get(f.id, 0)),
+            item_count=counts.get(f.id, 0),
         )
 
     roots: list[FolderTreeNode] = []

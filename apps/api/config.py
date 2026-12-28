@@ -57,9 +57,8 @@ class Settings(BaseSettings):
     s3_secret_key: str = "minioadmin"
     s3_region: str = "us-east-1"
     s3_public_endpoint: str | None = None  # External URL for presigned URLs (e.g. http://localhost:9000 when S3_ENDPOINT is http://minio:9000)
-    # Storage class for media: uploaded originals and every transcoder output.
-    # Sent when the object is created (CreateMultipartUpload for an original),
-    # never by the browser. Unset sends no class, so the bucket default applies;
+    # Storage class for media objects the server writes itself (put_object),
+    # never sent by the browser. Unset sends no class, so the bucket default applies;
     # MinIO and Silo refuse everything but STANDARD and REDUCED_REDUNDANCY.
     s3_storage_class: str | None = None
     jwt_secret: str
@@ -82,31 +81,11 @@ class Settings(BaseSettings):
     # frontend + localhost defaults). Set to "*" to allow any origin — handy for
     # testing on a LAN via a machine's IP; do not use "*" in production.
     cors_allow_origins: str = ""
-    transcoder_engine: str = "ffmpeg"
-    # Which rungs of the quality ladder to build, comma-separated. Valid names
-    # are the keys of packages.transcoder.ffmpeg_transcoder.QUALITY_MAP; the
-    # default matches the deployment's 720p/360p ladder.
-    # 2160p is opt-in and not part of it.
-    #
-    # An instance whose reviewers all watch at full size pays for the smaller
-    # rungs in encode time and in storage without anyone playing them. Rungs
-    # above the source resolution are still dropped, so this cannot be used to
-    # ask for more than the source has: a ladder left empty that way builds its
-    # smallest rung at the source's own size.
-    transcoder_qualities: str = "720p,360p"
-
     # Maximum size (bytes) for a single uploaded file. 0 = unlimited (no per-file cap).
-    # Note: S3 multipart still caps effective size at ~10,000 parts x chunk size.
     max_upload_bytes: int = 0
 
     # Reaper: uploads stuck in `uploading`/`failed` longer than this are reclaimed. Hours.
-    # A `failed` version whose master is still in storage (a transcode that failed)
-    # is kept.
-    # A version claimed as `processing` whose transcode never ran is re-dispatched
-    # after this long. It must stay comfortably above the transcoder's own 4-hour
-    # ceiling, or a legitimately slow encode gets a second worker on top of it.
-    # 0 disables the sweep.
-    stuck_processing_timeout_hours: int = 6
+    # A `failed` version whose master is still in storage is kept. 0 disables the sweep.
     stale_upload_timeout_hours: int = 24
 
     # Retention GC: rows soft-deleted (deleted_at) longer than this are hard-deleted and their
@@ -127,7 +106,6 @@ class Settings(BaseSettings):
     orphan_sweep_max_orphan_ratio: float = 0.5
 
     # Worker concurrency settings
-    transcoding_concurrency: int = 2  # Number of concurrent video transcoding jobs
     email_concurrency: int = 2  # Number of concurrent email sending jobs
     
     # Email settings - supports AWS SES or any SMTP server

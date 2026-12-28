@@ -5,23 +5,12 @@ let pathname = '/projects/p1'
 
 vi.mock('next/navigation', () => ({ usePathname: () => pathname }))
 vi.mock('@/stores/auth-store', () => ({ useAuthStore: () => ({ fetchUser: vi.fn() }) }))
-vi.mock('@/stores/upload-store', () => ({
-  // `files` and the two helpers are what the leave guard the shell mounts
-  // reads; with no uploads it stays disarmed.
-  useUploadStore: (select?: (s: object) => unknown) => {
-    const state = { fetchHistory: vi.fn(), files: [] }
-    return select ? select(state) : state
-  },
-  visibleFiles: (s: { files: unknown[] }) => s.files,
-  wouldStopOnLeave: () => false,
-}))
 vi.mock('@/components/layout/sidebar', () => ({ Sidebar: () => <div>rail</div> }))
 vi.mock('@/components/layout/header', () => ({
   Header: () => <div data-testid="header">header</div>,
 }))
 vi.mock('@/components/layout/command-palette', () => ({ CommandPalette: () => null }))
 vi.mock('@/components/layout/uploads-panel', () => ({ UploadsPanel: () => null }))
-vi.mock('@/components/layout/upload-sse-bridge', () => ({ UploadSSEBridge: () => null }))
 vi.mock('@/components/shared/powered-by-badge', () => ({
   PoweredByBadge: () => <a data-testid="floating-badge" href="/">Powered by FreeFrame</a>,
 }))

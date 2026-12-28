@@ -20,7 +20,6 @@ import { useViewStore } from '@/stores/view-store'
 import { useFolderColorPreview } from '@/stores/folder-color-preview-store'
 import { sortAssets } from '@/lib/sort-assets'
 import type { Asset, DownloadOption, User, Folder, FolderTreeNode } from '@/types'
-import type { Collected } from '@/lib/upload-folder-walk'
 
 type ItemKind = 'asset' | 'folder'
 
@@ -52,7 +51,6 @@ interface AssetGridProps {
   authors?: Record<string, User>
   fileSizes?: Record<string, number>
   selectedAssetId?: string | null
-  onUpload?: () => void
   onAssetSelect?: (asset: Asset, e?: React.MouseEvent) => void
   onAssetOpen?: (asset: Asset) => void
   folders?: Folder[]
@@ -65,12 +63,6 @@ interface AssetGridProps {
   /** New Subfolder in a folder's menu, with that folder as the parent. */
   onFolderNewSubfolder?: (parentId: string) => void
   onDropToFolder?: (targetFolderId: string, assetIds: string[], folderIds: string[]) => void
-  /** Files dropped on a folder card upload into it. Absent = uploads not allowed. */
-  onDropFilesToFolder?: (targetFolderId: string, dropped: Promise<Collected>) => void
-  /** See FolderCard: lets the region above shrink its marking to one folder. */
-  onFileDragOverFolder?: (folderId: string | null, from?: string) => void
-  /** Which folder holds the file-drag marking. See FolderCard. */
-  fileDragTarget?: string | null
   /** Share selection mode */
   shareMode?: boolean
   onShareModeChange?: (active: boolean) => void
@@ -120,7 +112,6 @@ export function AssetGrid({
   authors = {},
   fileSizes = {},
   selectedAssetId,
-  onUpload,
   onAssetSelect,
   onAssetOpen,
   folders,
@@ -131,9 +122,6 @@ export function AssetGrid({
   onFolderShare,
   onFolderNewSubfolder,
   onDropToFolder,
-  onDropFilesToFolder,
-  onFileDragOverFolder,
-  fileDragTarget,
   shareMode = false,
   onShareModeChange,
   onCreateShareLink,
@@ -445,9 +433,6 @@ export function AssetGrid({
                     onNewSubfolder={shareMode ? undefined : onFolderNewSubfolder}
                     contextMenu={selectionMenuFor('folder', folder.id)}
                     onDropItems={shareMode ? undefined : onDropToFolder}
-                    onDropFiles={shareMode ? undefined : onDropFilesToFolder}
-                    onFileDragOverFolder={shareMode ? undefined : onFileDragOverFolder}
-                    fileDragActive={!shareMode && fileDragTarget === folder.id}
                   />
                 </div>
               )
@@ -460,9 +445,8 @@ export function AssetGrid({
         <div className="rounded-lg border border-border bg-bg-secondary">
           <EmptyState
             icon={Layers}
-            title="No assets"
-            description="Prepare and upload your first video using Electron/Ingest."
-            action={onUpload ? { label: 'Upload', onClick: onUpload } : undefined}
+            title={currentFolderId ? t('emptyFolder') : t('emptyProject')}
+            description={t('emptyHint')}
           />
         </div>
       ) : layout === 'grid' && filtered.length > 0 ? (

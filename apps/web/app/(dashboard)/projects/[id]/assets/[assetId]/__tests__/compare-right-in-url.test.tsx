@@ -91,10 +91,6 @@ vi.mock('@/stores/review-store', () => ({
     setActiveAnnotation: vi.fn(),
   }),
 }))
-vi.mock('@/stores/upload-store', () => ({
-  useUploadStore: storeHook({ startVersionUpload: vi.fn(), files: [], versionsRevision: 0 }),
-  visibleFiles: (s: { files: unknown[] }) => s.files,
-}))
 vi.mock('@/stores/view-store', () => ({ useViewStore: storeHook({ sortKey: 'custom', sortDirection: 'asc' }) }))
 vi.mock('@/stores/breadcrumb-store', () => ({
   useBreadcrumbStore: storeHook({ setExtraCrumbs: vi.fn(), setLabel: vi.fn() }),

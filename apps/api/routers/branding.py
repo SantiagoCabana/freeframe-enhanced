@@ -5,7 +5,6 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..middleware.auth import get_current_user
 from ..models.user import User
-from ..models.asset import Asset
 from ..models.project import ProjectRole
 from ..models.branding import ProjectBranding, WatermarkSettings
 from ..schemas.branding import (
@@ -16,7 +15,7 @@ from ..schemas.branding import (
     WatermarkResponse,
     WatermarkImageUploadResponse,
 )
-from ..services.permissions import require_project_role, require_asset_access
+from ..services.permissions import require_project_role
 from ..services import s3_service
 from ..services.owned_keys import is_project_logo_key, project_logo_prefix, sign_if_owned
 from ..config import settings
@@ -186,16 +185,3 @@ def get_watermark_image_upload_url(
         ExpiresIn=3600,
     )
     return WatermarkImageUploadResponse(upload_url=upload_url, key=key)
-
-
-# ── Apply Watermark ───────────────────────────────────────────────────────────
-
-@router.post("/assets/{asset_id}/apply-watermark")
-def apply_watermark_to_asset(
-    asset_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    from ..services.media_processing import require_media_processing
-
-    require_media_processing()

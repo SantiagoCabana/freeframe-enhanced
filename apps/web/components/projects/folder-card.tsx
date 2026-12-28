@@ -1,35 +1,24 @@
 'use client'
 
-import React, { useCallback, useRef, useState } from 'react'
+import React, { useCallback, useState } from 'react'
 import { useTranslations } from 'next-intl'
-import useSWR from 'swr'
-import { Folder, Film, Music, Image as ImageIcon, Images, MoreHorizontal } from 'lucide-react'
+import { Folder, Image as ImageIcon, MoreHorizontal } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { api } from '@/lib/api'
 import { ContextMenuArea, DotsMenu } from '@/components/shared/item-menu'
 import { useFolderMenu } from './menus/folder-menu'
-import type { Folder as FolderType, AssetResponse } from '@/types'
+import type { Folder as FolderType } from '@/types'
 import { carriesFiles } from '@/lib/drag'
-import { collectDataTransfer, type Collected } from '@/lib/upload-folder-walk'
 import type { AspectRatio } from '@/stores/view-store'
 import { aspectMap } from './asset-card'
 import { useFolderColorPreview } from '@/stores/folder-color-preview-store'
 
-const assetTypeIcons = {
-  video: Film,
-  audio: Music,
-  image: ImageIcon,
-  image_carousel: Images,
-} as const
-
-function ThumbCell({ asset, className }: { asset: AssetResponse; className?: string }) {
+function ThumbCell({ url, className }: { url: string; className?: string }) {
   const [failed, setFailed] = React.useState(false)
-  const TypeIcon = assetTypeIcons[asset.asset_type as keyof typeof assetTypeIcons] ?? ImageIcon
 
-  if (failed || !asset.thumbnail_url) {
+  if (failed) {
     return (
       <div className={cn('overflow-hidden bg-bg-tertiary flex items-center justify-center', className)}>
-        <TypeIcon className="h-6 w-6 text-text-tertiary/50" />
+        <ImageIcon className="h-6 w-6 text-text-tertiary/50" />
       </div>
     )
   }
@@ -38,8 +27,9 @@ function ThumbCell({ asset, className }: { asset: AssetResponse; className?: str
     <div className={cn('relative min-h-0 overflow-hidden bg-bg-tertiary', className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={asset.thumbnail_url}
-        alt={asset.name}
+        src={url}
+        alt=""
+        loading="lazy"
         onError={() => setFailed(true)}
         className="absolute inset-0 h-full w-full object-cover"
       />
@@ -47,16 +37,10 @@ function ThumbCell({ asset, className }: { asset: AssetResponse; className?: str
   )
 }
 
-function FolderThumbnails({ projectId, folderId, itemCount, aspectRatio }: { projectId: string; folderId: string; itemCount: number; aspectRatio: AspectRatio }) {
-  const { data: assets } = useSWR<AssetResponse[]>(
-    itemCount > 0 ? `/projects/${projectId}/assets?folder_id=${folderId}` : null,
-    (key: string) => api.get<AssetResponse[]>(key),
-    { revalidateOnFocus: false },
-  )
-
-  // Prefer assets with thumbnails first, fill with any up to 3
-  const sorted = (assets ?? []).sort((a, b) => (b.thumbnail_url ? 1 : 0) - (a.thumbnail_url ? 1 : 0))
-  const thumbs = sorted.slice(0, 3)
+// The covers arrive with the folder listing; fetching each folder's assets here
+// cost one request per card.
+function FolderThumbnails({ urls, aspectRatio }: { urls: string[]; aspectRatio: AspectRatio }) {
+  const thumbs = urls.slice(0, 3)
 
   if (thumbs.length === 0) {
     return (
@@ -72,10 +56,10 @@ function FolderThumbnails({ projectId, folderId, itemCount, aspectRatio }: { pro
       thumbs.length === 1 && 'grid-cols-1',
       thumbs.length >= 2 && 'grid-cols-2',
     )}>
-      {thumbs.map((asset, i) => (
+      {thumbs.map((url, i) => (
         <ThumbCell
-          key={asset.id}
-          asset={asset}
+          key={url.split('?')[0]}
+          url={url}
           className={thumbs.length === 3 && i === 0 ? 'row-span-2' : undefined}
         />
       ))}
@@ -97,18 +81,6 @@ interface FolderCardProps {
    *  selection's menu when this folder is one of several selected. */
   contextMenu?: React.ReactNode
   onDropItems?: (targetFolderId: string, assetIds: string[], folderIds: string[]) => void
-  /** Files dropped on this folder upload into it, as `collectDataTransfer`
-   *  reads them. Absent = uploads not allowed here. */
-  onDropFiles?: (targetFolderId: string, dropped: Promise<Collected>) => void
-  /** Tells the region above that a file drag is over this folder, so it can
-   *  shrink its own marking to this one -- two frames lit at once do not say
-   *  where the file will land. On release the folder names itself, so a leave
-   *  arriving after the next folder has claimed the drag cannot end its turn. */
-  onFileDragOverFolder?: (folderId: string | null, from?: string) => void
-  /** Whether this folder is the current file-drag target. Owned by the region
-   *  rather than by the card: only one folder can hold it, so "exactly one
-   *  frame is lit" is a property of the state and not of the cards agreeing. */
-  fileDragActive?: boolean
   className?: string
   colorPreview?: boolean
 }
@@ -124,9 +96,6 @@ export function FolderCard({
   onNewSubfolder,
   contextMenu,
   onDropItems,
-  onDropFiles,
-  onFileDragOverFolder,
-  fileDragActive,
   className,
   colorPreview = true,
 }: FolderCardProps) {
@@ -153,88 +122,27 @@ export function FolderCard({
     [folder.id],
   )
 
-  // Counted, not toggled: dragenter/dragleave fire for the card's own children
-  // too, so a boolean drops the highlight as the pointer crosses the thumbnail.
-  const dragDepth = useRef(0)
-
-  const clearDrag = useCallback(() => {
-    dragDepth.current = 0
-    setIsDragOver(false)
-    onFileDragOverFolder?.(null, folder.id)
-  }, [folder.id, onFileDragOverFolder])
-
-  const handleDragEnter = useCallback((e: React.DragEvent) => {
-    if (!carriesFiles(e) || !onDropFiles) return
-    e.preventDefault()
-    // Deliberately NOT stopPropagation: the region above counts dragenter
-    // against dragleave to know when the pointer has left it entirely, and
-    // swallowing one half of that pair makes its counter drift.
-    dragDepth.current += 1
-    // No local highlight for a file drag: `fileDragActive` decides that, so two
-    // cards cannot both be lit while the pointer is between them.
-    onFileDragOverFolder?.(folder.id)
-  }, [folder.id, onDropFiles, onFileDragOverFolder])
-
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
-    if (carriesFiles(e) && onDropFiles) {
-      // See handleDragEnter: this half bubbles too, or the region's count of
-      // its own children never comes back down.
-      dragDepth.current = Math.max(0, dragDepth.current - 1)
-      if (dragDepth.current > 0) return
-    }
-    clearDrag()
-  }, [clearDrag, onDropFiles])
-
   // Drop target
   const handleDragOver = useCallback((e: React.DragEvent) => {
+    // Files from the computer are not taken: uploads happen in the desktop app.
+    // Refused explicitly, or the browser navigates the tab to the file.
     if (carriesFiles(e)) {
-      // Prevented before anything else. A reviewer, correctly given no upload
-      // handler, used to fall through to the browser's own file handling,
-      // which navigates the tab to `file:///...` and takes the app with it.
-      // Refusing has to be explicit; `none` is what says so to the pointer.
       e.preventDefault()
-      if (!onDropFiles) {
-        e.dataTransfer.dropEffect = 'none'
-        return
-      }
-      // A folder is a more specific target than the region behind it, so it
-      // takes the event rather than letting it through.
-      e.stopPropagation()
-      e.dataTransfer.dropEffect = 'copy'
-      // Re-asserted on every dragover, not only on entry: this is what makes
-      // the marking recover by itself if anything ever releases it early.
-      onFileDragOverFolder?.(folder.id)
+      e.dataTransfer.dropEffect = 'none'
       return
     }
     e.preventDefault()
-    // Taken here, as a file drop is: a card dragged by its thumbnail also lists
-    // `Files` in Chrome and Safari, and the shell's refusal behind this would
-    // set `none` over the move.
+    // Taken here: a card dragged by its thumbnail also lists `Files` in Chrome
+    // and Safari, and the shell's refusal behind this would set `none` over the move.
     e.stopPropagation()
     e.dataTransfer.dropEffect = 'move'
     setIsDragOver(true)
-  }, [folder.id, onDropFiles, onFileDragOverFolder])
+  }, [])
 
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
-      if (carriesFiles(e)) {
-        // See handleDragOver: prevented whether or not it is accepted.
-        e.preventDefault()
-        if (!onDropFiles) return
-        // Stops the region above uploading the same files into the open folder.
-        e.stopPropagation()
-        clearDrag()
-        // Read here, in the drop event's own turn: afterwards the drop's items
-        // answer nothing, and a dropped folder is only an unreadable
-        // placeholder in `files`. Handed over even when the drop is empty,
-        // which is what several promised-file sources on macOS produce. The
-        // region behind this card never sees the drop, so its marking comes
-        // down through this call and nothing else: skipping it leaves "Drop to
-        // upload" on screen for good.
-        onDropFiles(folder.id, collectDataTransfer(e.dataTransfer))
-        return
-      }
       e.preventDefault()
+      if (carriesFiles(e)) return
       e.stopPropagation()
       setIsDragOver(false)
       try {
@@ -244,7 +152,7 @@ export function FolderCard({
         onDropItems?.(folder.id, data.assetIds ?? [], data.folderIds ?? [])
       } catch {}
     },
-    [folder.id, onDropItems, onDropFiles, clearDrag],
+    [folder.id, onDropItems],
   )
 
   return (
@@ -254,19 +162,18 @@ export function FolderCard({
         className={cn(
           'group relative cursor-pointer overflow-hidden rounded-lg border-2 border-transparent bg-bg-primary transition-colors hover:bg-bg-hover',
           selected && 'ring-2 ring-accent',
-          (isDragOver || fileDragActive) && 'ring-2 ring-accent/50 bg-accent/5',
+          isDragOver && 'ring-2 ring-accent/50 bg-accent/5',
           className,
         )}
         draggable
         onDragStart={handleDragStart}
-        onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
+        onDragLeave={() => setIsDragOver(false)}
         onDrop={handleDrop}
         onClick={onSelect}
       >
         {/* Folder thumbnail preview */}
-        {color ? <div data-testid="folder-color-preview" className={cn(aspectMap[aspectRatio], 'flex items-center justify-center rounded-lg')} style={{ backgroundColor: color }}><Folder aria-hidden="true" className="h-12 w-12 text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" /></div> : <FolderThumbnails projectId={folder.project_id} folderId={folder.id} itemCount={folder.item_count} aspectRatio={aspectRatio} />}
+        {color ? <div data-testid="folder-color-preview" className={cn(aspectMap[aspectRatio], 'flex items-center justify-center rounded-lg')} style={{ backgroundColor: color }}><Folder aria-hidden="true" className="h-12 w-12 text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" /></div> : <FolderThumbnails urls={folder.thumbnail_urls ?? []} aspectRatio={aspectRatio} />}
 
         {/* Info */}
         <div className="relative px-2 py-2 pr-10">

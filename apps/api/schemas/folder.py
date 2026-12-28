@@ -30,6 +30,8 @@ class FolderResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     item_count: int = 0
+    # Up to three covers for the folder card; only the listing fills it.
+    thumbnail_urls: list[str] = []
 
     model_config = {"from_attributes": True}
 

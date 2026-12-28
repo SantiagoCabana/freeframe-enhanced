@@ -1,8 +1,7 @@
 """Guards that every Celery task is actually reachable by a running worker.
 
 Regression test for #240: four beat-scheduled tasks plus `apply_watermark`
-routed to the `default` queue, which no worker in either compose file
-consumed. Everything looked healthy and the tasks simply never ran.
+routed to the `default` queue, which no worker in the compose file consumed. Everything looked healthy and the tasks simply never ran.
 
 Unit tests on a task body cannot catch that. This asserts the wiring itself:
 the queue a task routes to must appear in some worker's `-Q` list.
@@ -25,7 +24,8 @@ import yaml
 from apps.api.tasks.celery_app import celery_app
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-COMPOSE_FILES = ("docker-compose.prod.yml", "docker-compose.dev.yml")
+# test2 runs no Celery workers, so the dev compose is the only one with consumers.
+COMPOSE_FILES = ("docker-compose.local.yml",)
 
 
 def queues_from_command(command) -> set[str]:
@@ -37,7 +37,7 @@ def queues_from_command(command) -> set[str]:
         tokens = [str(t) for t in command]
     else:
         tokens = shlex.split(str(command))
-        # The prod compose wraps the real command in `sh -c "celery ..."`.
+        # A compose command may wrap the real one in `sh -c "celery ..."`.
         if tokens[:2] == ["sh", "-c"] and len(tokens) > 2:
             tokens = shlex.split(tokens[2])
 

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useCallback, useMemo, useRef } from 'react'
+import React, { useState, useCallback } from 'react'
 import {
   ChevronRight,
   FolderOpen,
@@ -14,7 +14,6 @@ import { ContextMenuArea, DotsMenu } from '@/components/shared/item-menu'
 import { FolderMenuItems } from './menus/folder-menu'
 import type { FolderTreeNode } from '@/types'
 import { carriesFiles } from '@/lib/drag'
-import { collectDataTransfer, type Collected } from '@/lib/upload-folder-walk'
 
 interface FolderTreeProps {
   tree: FolderTreeNode[]
@@ -31,157 +30,43 @@ interface FolderTreeProps {
   onShareFolder?: (folderId: string, folderName: string) => void
   // Drag-drop targets
   onDropItems?: (targetFolderId: string | null, assetIds: string[], folderIds: string[]) => void
-  /** Files dropped on a folder row upload into it, `null` being the project
-   *  root. Absent = uploads not allowed. */
-  onDropFiles?: (targetFolderId: string | null, dropped: Promise<Collected>) => void
-  /** See FolderCard: lets the region above shrink its marking to this row. */
-  onFileDragOverFolder?: (folderId: string | null, from?: string) => void
-  /** Which folder currently holds the file-drag marking, so exactly one row can
-   *  be lit. See FolderCard. */
-  fileDragTarget?: string | null
 }
 
-/**
- * Identifies the project-root row in the page's single-owner drag marking.
- *
- * `null` is already spoken for there: it means "released". Folder ids are
- * UUIDs, so a sentinel that is not one cannot collide with a real row.
- */
-export const PROJECT_ROOT_ROW = '__project_root__'
-
-/**
- * The drag behaviour of one row of the tree, file drags and item drags alike.
- *
- * The project root and every folder row want exactly this. They used to carry
- * two copies of it, and the root's was the shorter one -- what it was missing
- * did not show up by reading it. It had no depth counter, so it blinked as the
- * pointer crossed its own icon and label; and it lit from its own state instead
- * of reporting to the page, so it was invisible to the release logic: crossing
- * up from a folder row lit the root at once while the folder row only scheduled
- * its guarded release, and both wore the ring for that window -- the exact
- * condition the timer and the `from` guard exist to prevent.
- *
- * One implementation is what makes the invariant hold rather than being
- * restated. The callbacks take no folder id: each row closes over its own, so
- * the root's `null` and a folder's id are the caller's business.
- */
-function useRowFileDrag({
-  rowId,
-  onDropFiles,
-  onDropItems,
-  onFileDragOverFolder,
-}: {
-  /** Identifies this row in the page's marking. */
-  rowId: string
-  /** Absent = this row does not take files, and says so with a `none` cursor. */
-  onDropFiles?: (dropped: Promise<Collected>) => void
-  onDropItems?: (assetIds: string[], folderIds: string[]) => void
-  onFileDragOverFolder?: (folderId: string | null, from?: string) => void
-}) {
+/** Moving assets and folders onto a row. Files are refused: uploads happen in the desktop app. */
+function useRowItemDrag(onDropItems: (assetIds: string[], folderIds: string[]) => void) {
   const [isDragOver, setIsDragOver] = useState(false)
-  // Counted rather than toggled, because the row's own children raise
-  // dragenter/dragleave as the pointer crosses them.
-  const dragDepth = useRef(0)
 
-  const clearDrag = useCallback(() => {
-    dragDepth.current = 0
-    setIsDragOver(false)
-    onFileDragOverFolder?.(null, rowId)
-  }, [rowId, onFileDragOverFolder])
+  const onDragOver = useCallback((e: React.DragEvent) => {
+    // Prevented even when refused, or the browser opens the dropped file in the tab.
+    e.preventDefault()
+    if (carriesFiles(e)) {
+      e.dataTransfer.dropEffect = 'none'
+      return
+    }
+    e.stopPropagation()
+    e.dataTransfer.dropEffect = 'move'
+    setIsDragOver(true)
+  }, [])
 
-  const onDragEnter = useCallback(
-    (e: React.DragEvent) => {
-      if (!carriesFiles(e) || !onDropFiles) return
-      e.preventDefault()
-      // Deliberately NOT stopPropagation: the region above counts dragenter
-      // against dragleave to know when the pointer has left it entirely, and
-      // swallowing one half of that pair makes its counter drift.
-      dragDepth.current += 1
-      // No local highlight for a file drag: the page owns the marking, so two
-      // rows cannot both be lit while the pointer is between them.
-      onFileDragOverFolder?.(rowId)
-    },
-    [rowId, onDropFiles, onFileDragOverFolder],
-  )
-
-  const onDragOver = useCallback(
-    (e: React.DragEvent) => {
-      if (carriesFiles(e)) {
-        // Refusing still means preventing the default. Without it the browser
-        // handles the drop itself and navigates the tab to `file:///...`,
-        // losing whatever is unsaved. `none` is what tells the pointer so.
-        e.preventDefault()
-        if (!onDropFiles) {
-          e.dataTransfer.dropEffect = 'none'
-          return
-        }
-        // A row is a more specific target than the shell behind it, so it takes
-        // the event rather than letting the shell's refusal overwrite the
-        // cursor over one of the few places a file can actually go.
-        e.stopPropagation()
-        e.dataTransfer.dropEffect = 'copy'
-        // Re-asserted on every dragover, not only on entry: this is what makes
-        // the marking recover by itself if anything ever releases it early.
-        onFileDragOverFolder?.(rowId)
-        return
-      }
-      e.preventDefault()
-      // Taken here, as a file drop is: a card dragged by its thumbnail also lists
-      // `Files` in Chrome and Safari, and the shell's refusal behind this would
-      // set `none` over the move.
-      e.stopPropagation()
-      e.dataTransfer.dropEffect = 'move'
-      setIsDragOver(true)
-    },
-    [rowId, onDropFiles, onFileDragOverFolder],
-  )
-
-  const onDragLeave = useCallback(
-    (e: React.DragEvent) => {
-      if (carriesFiles(e) && onDropFiles) {
-        // See onDragEnter: this half bubbles too, or the region's count of its
-        // own children never comes back down.
-        dragDepth.current = Math.max(0, dragDepth.current - 1)
-        if (dragDepth.current > 0) return
-      }
-      clearDrag()
-    },
-    [clearDrag, onDropFiles],
-  )
+  const onDragLeave = useCallback(() => setIsDragOver(false), [])
 
   const onDrop = useCallback(
     (e: React.DragEvent) => {
-      if (carriesFiles(e)) {
-        // See onDragOver: prevented whether or not it is accepted.
-        e.preventDefault()
-        if (!onDropFiles) return
-        e.stopPropagation()
-        clearDrag()
-        // Read here, in the drop event's own turn: afterwards the drop's
-        // items answer nothing, and a dropped folder is only an unreadable
-        // placeholder in `files`. Handed over even when the drop is empty,
-        // which is what several promised-file sources on macOS produce: the
-        // caller owns the region marking, and it has to come down either way.
-        onDropFiles(collectDataTransfer(e.dataTransfer))
-        return
-      }
       e.preventDefault()
+      if (carriesFiles(e)) return
       e.stopPropagation()
       setIsDragOver(false)
       try {
         const data = JSON.parse(e.dataTransfer.getData('application/json'))
-        onDropItems?.(data.assetIds ?? [], data.folderIds ?? [])
+        onDropItems(data.assetIds ?? [], data.folderIds ?? [])
       } catch {
         // ignore
       }
     },
-    [clearDrag, onDropFiles, onDropItems],
+    [onDropItems],
   )
 
-  return {
-    isDragOver,
-    dragHandlers: { onDragEnter, onDragOver, onDragLeave, onDrop },
-  }
+  return { isDragOver, dragHandlers: { onDragOver, onDragLeave, onDrop } }
 }
 
 interface FolderNodeProps {
@@ -194,12 +79,6 @@ interface FolderNodeProps {
   onDeleteFolder: (folderId: string) => Promise<void>
   onShareFolder?: (folderId: string, folderName: string) => void
   onDropItems?: (targetFolderId: string | null, assetIds: string[], folderIds: string[]) => void
-  /** Files dropped on a folder row upload into it. Absent = uploads not allowed. */
-  onDropFiles?: (targetFolderId: string, dropped: Promise<Collected>) => void
-  /** See FolderCard: lets the region above shrink its marking to this row. */
-  onFileDragOverFolder?: (folderId: string | null, from?: string) => void
-  /** See FolderTreeProps. */
-  fileDragTarget?: string | null
 }
 
 function FolderNode({
@@ -212,9 +91,6 @@ function FolderNode({
   onDeleteFolder,
   onShareFolder,
   onDropItems,
-  onDropFiles,
-  onFileDragOverFolder,
-  fileDragTarget,
 }: FolderNodeProps) {
   const [expanded, setExpanded] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -235,19 +111,12 @@ function FolderNode({
     setRenaming(false)
   }, [renameName, node.id, node.name, onRenameFolder])
 
-  const { isDragOver, dragHandlers } = useRowFileDrag({
-    rowId: node.id,
-    onDropFiles: useMemo(
-      () => (onDropFiles ? (dropped: Promise<Collected>) => onDropFiles(node.id, dropped) : undefined),
-      [onDropFiles, node.id],
-    ),
-    onDropItems: useMemo(
-      () => (assetIds: string[], folderIds: string[]) =>
-        onDropItems?.(node.id, assetIds, folderIds),
+  const { isDragOver, dragHandlers } = useRowItemDrag(
+    useCallback(
+      (assetIds: string[], folderIds: string[]) => onDropItems?.(node.id, assetIds, folderIds),
       [onDropItems, node.id],
     ),
-    onFileDragOverFolder,
-  })
+  )
 
   // The same items for the ⋯ button and right-click. Rename stays inline here,
   // where the grid asks in a dialog.
@@ -280,7 +149,7 @@ function FolderNode({
           isActive
             ? 'bg-accent/10 text-accent font-medium'
             : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover',
-          (isDragOver || fileDragTarget === node.id) && 'ring-2 ring-accent/50 bg-accent/5',
+          isDragOver && 'ring-2 ring-accent/50 bg-accent/5',
         )}
         style={{ paddingLeft: `${8 + depth * 16}px` }}
         onClick={handleClick}
@@ -354,9 +223,6 @@ function FolderNode({
               onDeleteFolder={onDeleteFolder}
               onShareFolder={onShareFolder}
               onDropItems={onDropItems}
-              onDropFiles={onDropFiles}
-              onFileDragOverFolder={onFileDragOverFolder}
-              fileDragTarget={fileDragTarget}
             />
           ))}
         </div>
@@ -377,27 +243,14 @@ export function FolderTree({
   onDeleteFolder,
   onShareFolder,
   onDropItems,
-  onDropFiles,
-  onFileDragOverFolder,
-  fileDragTarget,
 }: FolderTreeProps) {
-  // The root row is a row like any other: same hook, same reporting, so the
-  // page's "exactly one frame is lit" holds here too rather than stopping at
-  // the folders. `null` as the drop target is what this row means by itself.
-  const { isDragOver: isDragOverRoot, dragHandlers: rootDragHandlers } =
-    useRowFileDrag({
-      rowId: PROJECT_ROOT_ROW,
-      onDropFiles: useMemo(
-        () => (onDropFiles ? (dropped: Promise<Collected>) => onDropFiles(null, dropped) : undefined),
-        [onDropFiles],
-      ),
-      onDropItems: useMemo(
-        () => (assetIds: string[], folderIds: string[]) =>
-          onDropItems?.(null, assetIds, folderIds),
-        [onDropItems],
-      ),
-      onFileDragOverFolder,
-    })
+  // `null` as the drop target is the project root.
+  const { isDragOver: isDragOverRoot, dragHandlers: rootDragHandlers } = useRowItemDrag(
+    useCallback(
+      (assetIds: string[], folderIds: string[]) => onDropItems?.(null, assetIds, folderIds),
+      [onDropItems],
+    ),
+  )
 
   return (
     <div className="space-y-0.5">
@@ -408,8 +261,7 @@ export function FolderTree({
           currentFolderId === null && !showTrash
             ? 'bg-accent/10 text-accent font-medium'
             : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover',
-          (isDragOverRoot || fileDragTarget === PROJECT_ROOT_ROW) &&
-            'ring-2 ring-accent/50 bg-accent/5',
+          isDragOverRoot && 'ring-2 ring-accent/50 bg-accent/5',
         )}
         onClick={() => onSelectFolder(null)}
         {...rootDragHandlers}
@@ -431,9 +283,6 @@ export function FolderTree({
           onDeleteFolder={onDeleteFolder}
           onShareFolder={onShareFolder}
           onDropItems={onDropItems}
-          onDropFiles={onDropFiles}
-          onFileDragOverFolder={onFileDragOverFolder}
-          fileDragTarget={fileDragTarget}
         />
       ))}
 

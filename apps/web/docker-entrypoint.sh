@@ -13,9 +13,9 @@ runtime="${NEXT_PUBLIC_BASE_PATH:-}"
 
 if [ -n "$runtime" ] && [ "$runtime" != "$baked" ]; then
   if [ -z "$baked" ]; then
-    echo "FreeFrame: this web image was built to be served from \"/\", but NEXT_PUBLIC_BASE_PATH is \"$runtime\". Published images only support the domain root. To serve FreeFrame under a sub-path, build the web image yourself: docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build web" >&2
+    echo "FreeFrame: this web image was built to be served from \"/\", but NEXT_PUBLIC_BASE_PATH is \"$runtime\". Rebuild the web image with the NEXT_PUBLIC_BASE_PATH build argument set to that path." >&2
   else
-    echo "FreeFrame: this web image was built to be served from \"$baked\", but NEXT_PUBLIC_BASE_PATH is \"$runtime\". NEXT_PUBLIC_BASE_PATH must match the path the image was built for, or the web image must be rebuilt: docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build web" >&2
+    echo "FreeFrame: this web image was built to be served from \"$baked\", but NEXT_PUBLIC_BASE_PATH is \"$runtime\". NEXT_PUBLIC_BASE_PATH must match the path the image was built for, or the web image must be rebuilt with the new path." >&2
   fi
   exit 1
 fi

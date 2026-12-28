@@ -99,7 +99,7 @@ class MediaFile(Base):
     """The one file a version is made of.
 
     One row per version, enforced by `uq_media_files_version_id`. Every write
-    path has only ever created one (`routers/upload.py`, `routers/assets.py`),
+    path has only ever created one (the retired browser upload, and Ingest),
     and `derived_size_bytes` below depends on it: the bytes it holds are
     measured for the *version's* output prefix, so a second row on the same
     version would make the storage overview count that prefix twice. If a

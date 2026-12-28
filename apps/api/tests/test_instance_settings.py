@@ -25,55 +25,6 @@ def test_get_storage_limit_reads_row(mock_db):
     assert storage_service.get_storage_limit(mock_db) == 5_000
 
 
-def test_storage_cap_error_unlimited_returns_none(mock_db, monkeypatch):
-    monkeypatch.setattr(storage_service, "get_storage_limit", lambda db: 0)
-    # usage must not even be queried when unlimited
-    monkeypatch.setattr(storage_service, "instance_storage_used_bytes",
-                        lambda db: (_ for _ in ()).throw(AssertionError("should not run")))
-    assert storage_service.storage_cap_error(mock_db, 10_000) is None
-
-
-def test_storage_cap_error_under_limit_returns_none(mock_db, monkeypatch):
-    monkeypatch.setattr(storage_service, "get_storage_limit", lambda db: 1_000)
-    monkeypatch.setattr(storage_service, "instance_storage_used_bytes", lambda db: 400)
-    assert storage_service.storage_cap_error(mock_db, 500) is None       # 900 <= 1000
-
-
-def test_storage_cap_error_at_limit_returns_none(mock_db, monkeypatch):
-    monkeypatch.setattr(storage_service, "get_storage_limit", lambda db: 1_000)
-    monkeypatch.setattr(storage_service, "instance_storage_used_bytes", lambda db: 600)
-    assert storage_service.storage_cap_error(mock_db, 400) is None       # exactly 1000, not over
-
-
-def test_storage_cap_error_over_limit_returns_message(mock_db, monkeypatch):
-    monkeypatch.setattr(storage_service, "get_storage_limit", lambda db: 1_000)
-    monkeypatch.setattr(storage_service, "instance_storage_used_bytes", lambda db: 800)
-    err = storage_service.storage_cap_error(mock_db, 400)               # 1200 > 1000
-    assert err is not None
-    assert "Storage limit reached" in err
-
-
-def test_upload_guard_error_size_wins(mock_db, monkeypatch):
-    monkeypatch.setattr(storage_service, "upload_size_error", lambda n: "too big")
-    monkeypatch.setattr(storage_service, "storage_cap_error", lambda db, n: "cap!")
-    assert storage_service.upload_guard_error(mock_db, 123) == "too big"   # per-file checked first
-
-
-def test_upload_guard_error_falls_through_to_cap(mock_db, monkeypatch):
-    monkeypatch.setattr(storage_service, "upload_size_error", lambda n: None)
-    monkeypatch.setattr(storage_service, "storage_cap_error", lambda db, n: "cap!")
-    assert storage_service.upload_guard_error(mock_db, 123) == "cap!"
-
-
-def test_upload_guard_error_both_pass(mock_db, monkeypatch):
-    monkeypatch.setattr(storage_service, "upload_size_error", lambda n: None)
-    monkeypatch.setattr(storage_service, "storage_cap_error", lambda db, n: None)
-    assert storage_service.upload_guard_error(mock_db, 123) is None
-
-
-from apps.api.services import storage as storage_service
-
-
 def test_put_settings_requires_admin(client, auth_headers, mock_db, test_user):
     test_user.is_superadmin = False
     r = client.put("/instance/settings", headers=auth_headers, json={"storage_limit_bytes": 1000})
@@ -130,41 +81,6 @@ def test_get_settings_no_row_is_read_only_and_unlimited(client, auth_headers, mo
     mock_db.commit.assert_not_called()
 
 
-import uuid
-def test_initiate_upload_retired_even_when_over_cap(client, auth_headers, mock_db, monkeypatch):
-    monkeypatch.setattr(storage_service, "get_storage_limit", lambda db: 10_000)
-    monkeypatch.setattr(storage_service, "instance_storage_used_bytes", lambda db: 9_000)
-    assert "Storage limit reached" in storage_service.upload_guard_error(mock_db, 2_000)
-    body = {
-        "project_id": str(uuid.uuid4()),
-        "asset_name": "big.mp4",
-        "original_filename": "big.mp4",
-        "mime_type": "video/mp4",
-        "file_size_bytes": 2_000_000_000,
-    }
-    r = client.post("/upload/initiate", headers=auth_headers, json=body)
-    assert r.status_code == 410
-    assert "retired" in r.json()["detail"]
-    mock_db.add.assert_not_called()
-
-
-def test_initiate_upload_retired_even_when_guard_passes(client, auth_headers, mock_db, monkeypatch):
-    monkeypatch.setattr(storage_service, "get_storage_limit", lambda db: 10_000)
-    monkeypatch.setattr(storage_service, "instance_storage_used_bytes", lambda db: 1_000)
-    assert storage_service.upload_guard_error(mock_db, 1_000) is None
-    body = {
-        "project_id": str(uuid.uuid4()),
-        "asset_name": "ok.mp4",
-        "original_filename": "ok.mp4",
-        "mime_type": "video/mp4",
-        "file_size_bytes": 1_000,
-    }
-    r = client.post("/upload/initiate", headers=auth_headers, json=body)
-    assert r.status_code == 410
-    assert "retired" in r.json()["detail"]
-    mock_db.add.assert_not_called()
-
-
 # ── allow_original_downloads ────────────────────────────────────────────────
 # Off by default: before there was a choice, people outside a project could only
 # download the transcode, and an upgrade must not change that on its own.
@@ -177,7 +93,7 @@ def test_original_downloads_are_off_by_default():
 
 def test_admin_can_turn_original_downloads_on(client, auth_headers, mock_db, test_user, monkeypatch):
     test_user.is_superadmin = True
-    row = MagicMock(storage_limit_bytes=0, upload_part_size_bytes=0, allow_original_downloads=False)
+    row = MagicMock(storage_limit_bytes=0, allow_original_downloads=False)
     mock_db.first.return_value = row
     monkeypatch.setattr(storage_service, "instance_storage_used_bytes", lambda db: 0)
 
@@ -193,7 +109,7 @@ def test_a_member_cannot_change_or_see_original_downloads(
     client, auth_headers, mock_db, test_user, monkeypatch,
 ):
     mock_db.first.return_value = MagicMock(
-        storage_limit_bytes=0, upload_part_size_bytes=0, allow_original_downloads=True,
+        storage_limit_bytes=0, allow_original_downloads=True,
     )
     monkeypatch.setattr(storage_service, "instance_storage_used_bytes", lambda db: 0)
     test_user.is_superadmin = False

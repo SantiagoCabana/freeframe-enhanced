@@ -5,17 +5,9 @@
  * to 220px the panel opened on top of it and cut every label back to its first
  * letter, which undoes the one thing expanding the sidebar is for.
  */
-import { describe, it, expect, vi } from 'vitest'
-
-vi.stubGlobal(
-  'IntersectionObserver',
-  class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  },
-)
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { screen, fireEvent } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/projects/p1' }))
 vi.mock('@/stores/auth-store', () => ({ useAuthStore: () => ({ fetchUser: vi.fn() }) }))
@@ -24,13 +16,15 @@ vi.mock('@/components/layout/sidebar', () => ({
 }))
 vi.mock('@/components/layout/header', () => ({ Header: () => null }))
 vi.mock('@/components/layout/command-palette', () => ({ CommandPalette: () => null }))
-vi.mock('@/components/layout/upload-sse-bridge', () => ({ UploadSSEBridge: () => null }))
+vi.mock('@/hooks/use-desktop-jobs', async (orig) => ({
+  ...(await orig<typeof import('@/hooks/use-desktop-jobs')>()),
+  useDesktopJobs: () => ({ jobs: [], isLoading: false, error: undefined, mutateDesktopJobs: vi.fn() }),
+}))
 vi.mock('@/components/shared/powered-by-badge', () => ({ PoweredByBadge: () => null }))
 vi.mock('@/lib/api', () => ({ api: { get: vi.fn().mockResolvedValue([]), post: vi.fn() } }))
 
 import DashboardLayout from '../layout'
-import { useUploadStore } from '@/stores/upload-store'
-import { signInAs, signOutElsewhere, row } from '@/test/upload-session'
+import { useUploadsPanel } from '@/stores/uploads-panel-store'
 import { setViewportWidth } from '@/test/setup'
 
 /** The panel's own box: the element that carries its left offset. */
@@ -39,8 +33,9 @@ function panelBox(): HTMLElement {
 }
 
 describe('the uploads panel beside the sidebar', () => {
+  beforeEach(() => { useUploadsPanel.setState({ open: true }) })
+
   it('sits beside the rail while the sidebar is collapsed', () => {
-    useUploadStore.setState({ files: [], panelOpen: true, historyLoaded: true, historyHasMore: false })
     render(<DashboardLayout><div>page</div></DashboardLayout>)
 
     fireEvent.click(screen.getByText('toggle'))
@@ -50,7 +45,6 @@ describe('the uploads panel beside the sidebar', () => {
   })
 
   it('opens beside the expanded sidebar, which is the default, instead of covering it', () => {
-    useUploadStore.setState({ files: [], panelOpen: true, historyLoaded: true, historyHasMore: false })
     render(<DashboardLayout><div>page</div></DashboardLayout>)
 
     expect(panelBox().className).toContain('md:[--ff-left:220px]')
@@ -59,7 +53,6 @@ describe('the uploads panel beside the sidebar', () => {
   it('starts collapsed on a phone-width screen', () => {
     setViewportWidth(390)
     try {
-      useUploadStore.setState({ files: [], panelOpen: true, historyLoaded: true, historyHasMore: false })
       render(<DashboardLayout><div>page</div></DashboardLayout>)
 
       expect(panelBox().className).not.toContain('md:[--ff-left:220px]')
@@ -73,41 +66,8 @@ describe('the uploads panel beside the sidebar', () => {
     // root does not scroll sideways, and there is no gesture that reaches what
     // falls off -- so with the offset ungated the close button and the whole
     // tab bar sit outside the screen with only a backdrop tap to escape.
-    useUploadStore.setState({ files: [], panelOpen: true, historyLoaded: true, historyHasMore: false })
     render(<DashboardLayout><div>page</div></DashboardLayout>)
 
     expect(panelBox().className).toContain('[--ff-left:52px]')
-  })
-})
-
-describe('the leave warning in the shell', () => {
-  /** What the browser does as the page is about to go: true when it is asked to prompt. */
-  function leaves(): boolean {
-    const event = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(event)
-    return event.defaultPrevented
-  }
-
-  it('asks the browser to confirm while the signed-in account has an upload sending', () => {
-    signOutElsewhere()
-    signInAs('u1')
-    useUploadStore.setState({ files: [], panelOpen: false, historyLoaded: true, historyHasMore: false })
-    render(<DashboardLayout><div>page</div></DashboardLayout>)
-    expect(leaves()).toBe(false)
-
-    act(() => { useUploadStore.setState({ files: [row({ id: 'sending', status: 'uploading' })] }) })
-
-    expect(leaves()).toBe(true)
-  })
-
-  it('stays out of the way for anyone else\'s upload', () => {
-    signOutElsewhere()
-    signInAs('u2')
-    const theirs = row({ id: 'theirs', status: 'uploading' })
-    signInAs('u1')
-    useUploadStore.setState({ files: [theirs], panelOpen: false, historyLoaded: true, historyHasMore: false })
-    render(<DashboardLayout><div>page</div></DashboardLayout>)
-
-    expect(leaves()).toBe(false)
   })
 })

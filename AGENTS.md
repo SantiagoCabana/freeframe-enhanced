@@ -19,7 +19,7 @@ This file focuses on **how to make a change that passes CI and review here**. Fo
 git clone https://github.com/YOUR_USERNAME/freeframe.git
 cd freeframe
 cp .env.example .env
-docker compose -f docker-compose.dev.yml up --build
+docker compose -f docker-compose.local.yml up --build
 # open http://localhost:3000
 ```
 
@@ -30,7 +30,7 @@ maintenance_worker, beat, web.
 > a change under `apps/api/tasks/` (or to anything a task imports) does nothing until you restart
 > them:
 > ```bash
-> docker compose -f docker-compose.dev.yml restart email_worker maintenance_worker beat
+> docker compose -f docker-compose.local.yml restart email_worker maintenance_worker beat
 > ```
 
 > **The dev stack really deletes local data on a schedule.** `maintenance_worker` and `beat` run
@@ -55,27 +55,26 @@ maintenance_worker, beat, web.
 
 ```
 freeframe/
-├── apps/
-│   ├── api/                # FastAPI backend
-│   │   ├── main.py         # app entry point
-│   │   ├── config.py       # env-driven settings
-│   │   ├── models/         # SQLAlchemy ORM models
-│   │   ├── schemas/        # Pydantic request/response schemas
-│   │   ├── routers/        # API route handlers
-│   │   ├── services/       # business logic (auth, s3, permissions, …)
-│   │   ├── tasks/          # Celery tasks (transcode, email, watermark, reminders,
-│   │   │                   #   cleanup — the only code that hard-deletes)
-│   │   ├── middleware/     # auth deps, share-link auth, rate limiting, setup guard
-│   │   ├── alembic/        # database migrations
-│   │   └── tests/          # pytest suite (mock-DB based — see Gotchas)
-│   └── web/                # Next.js 16 App Router frontend
-│       ├── app/            # routes/pages
-│       ├── components/     # React components
-│       ├── hooks/          # React hooks
-│       ├── lib/            # API client + utilities
-│       └── stores/         # Zustand stores
-└── packages/
-    └── transcoder/         # pluggable transcoder package (FFmpeg default)
+└── apps/
+    ├── api/                # FastAPI backend
+    │   ├── main.py         # app entry point
+    │   ├── config.py       # env-driven settings
+    │   ├── models/         # SQLAlchemy ORM models
+    │   ├── schemas/        # Pydantic request/response schemas
+    │   ├── routers/        # API route handlers
+    │   ├── services/       # business logic (auth, s3, permissions, …)
+    │   ├── tasks/          # Celery tasks (email, reminders, storage measuring,
+    │   │                   #   cleanup — the only code that hard-deletes)
+    │   ├── middleware/     # auth deps, share-link auth, rate limiting, setup guard
+    │   ├── alembic/        # database migrations
+    │   └── tests/          # pytest suite (mock-DB based — see Gotchas)
+    ├── web/                # Next.js 16 App Router frontend
+    │   ├── app/            # routes/pages
+    │   ├── components/     # React components
+    │   ├── hooks/          # React hooks
+    │   ├── lib/            # API client + utilities
+    │   └── stores/         # Zustand stores
+    └── desktop/            # Electron app: prepares HLS locally and uploads it
 ```
 
 ---
@@ -92,7 +91,7 @@ A PR is mergeable when these are green. **Run them before you say you're done.**
 python -m pytest apps/api/tests/ -v
 
 # or inside the running dev container
-docker compose -f docker-compose.dev.yml exec api python -m pytest apps/api/tests/ -v
+docker compose -f docker-compose.local.yml exec api python -m pytest apps/api/tests/ -v
 ```
 
 **Frontend** (workspace filter `web`, run from repo root):
@@ -104,34 +103,16 @@ pnpm --filter web exec tsc --noEmit   # type check
 pnpm --filter web lint
 ```
 
-**Installer** (`install.sh`, `deploy/freeframe`; CI's `installer` job runs these on
-Ubuntu 24.04 with pinned ShellCheck 0.11.0 and bats-core 1.14.0):
-
-```bash
-shellcheck -x install.sh deploy/freeframe deploy/tests/ci-e2e.sh
-bats --count deploy/tests   # CI fails below 450 tests, a floor against deleted tests
-bats --timing deploy/tests  # needs bats-core 1.5 or newer (Ubuntu 22.04's apt bats is too old)
-
-# without a recent bats, or on macOS (the Alpine image skips the few tests that
-# need flock, setsid or systemd-analyze):
-docker run --rm -v "$PWD:/code" -w /code bats/bats:latest deploy/tests
-```
-
-The installer end-to-end job (`installer-e2e`) runs `bash deploy/tests/ci-e2e.sh PHASE`
-for each of `prepare`, `foreign`, `build`, `install`, `api`, `backup-restore`, `update`,
-`rerun` and `status` (and `diagnose` on failure), in that order, on a GitHub runner.
-**Never run it on your machine:** it uses sudo, writes `/opt/freeframe` and
-`/usr/local/bin/freeframe`, and starts a compose project named `freeframe`, the name a dev
-FreeFrame uses too (it refuses to run outside GitHub Actions). On a pull request it runs
-only when the change touches `deploy/**`, `install.sh`, `docker-compose*.yml`,
-`apps/*/Dockerfile.prod*`, `apps/*/docker-entrypoint.sh`, `*.dockerignore` or
-`.github/workflows/ci.yml`; every push to main runs it.
+**Deployment:** the only deploy file is `docker-compose.yml`. Dokploy's test2
+service builds it from this repository and **redeploys on every push**, so do not push
+without the owner's say-so. CI only checks that it parses (`docker compose -f
+docker-compose.yml config -q`).
 
 After #585 merges, CI also lints the workflows: run `actionlint` from the repo root.
 
 > **Use the Node version in [`.nvmrc`](.nvmrc).** CI reads it, and so do `nvm use` and `fnm`.
 > A different system Node can fail tests that pass in CI. CI also checks that npm, which
-> `docker-compose.dev.yml` installs `apps/web` with, can still resolve `apps/web/package.json`.
+> `docker-compose.local.yml` installs `apps/web` with, can still resolve `apps/web/package.json`.
 
 > CI ignores changes limited to `*.md`, `docs/**`, `LICENSE`, and the issue/PR templates,
 > so a docs-only PR (like editing this file) will not trigger the test/build jobs.
@@ -167,7 +148,7 @@ Read this section before writing backend code or tests.
 
 - **Model change ⇒ Alembic migration.** After editing a SQLAlchemy model:
   ```bash
-  docker compose -f docker-compose.dev.yml exec api sh -c "cd apps/api && alembic revision --autogenerate -m 'describe change'"
+  docker compose -f docker-compose.local.yml exec api sh -c "cd apps/api && alembic revision --autogenerate -m 'describe change'"
   ```
   **Review the generated migration** before committing — autogenerate is not always right.
 

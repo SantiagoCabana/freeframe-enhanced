@@ -331,9 +331,7 @@ def _strip_asset_with_no_versions(db: Session, asset_id) -> bool:
 def _dispose_version_files(db: Session, v: AssetVersion) -> None:
     """Throw one upload's bytes away and soft-delete the version row.
 
-    Shared with `POST /upload/abort` when a user discards an upload: the two
-    have to agree, or discarding by hand and being reclaimed a day later leave
-    the asset in different states. Mutates `db` without committing.
+    Mutates `db` without committing.
     """
     # Abort this version's own multipart upload, if it has one still open.
     #
@@ -362,9 +360,9 @@ def _dispose_version_files(db: Session, v: AssetVersion) -> None:
 def _holds_a_master(db: Session, v: AssetVersion) -> bool:
     """Whether storage may still hold a `failed` version's uploaded master.
 
-    `failed` means two things. /upload/abort writes it for an upload that never
-    assembled an object, which is the reaper's to reclaim. The transcoder writes it
-    for a master that uploaded completely and then failed to transcode on every
+    `failed` means two things. The retired browser upload flow wrote it for an
+    upload that never assembled an object, which is the reaper's to reclaim. The
+    retired transcoder wrote it for a master that uploaded completely and then failed to transcode on every
     attempt, and that master is the user's only copy of the original: nothing
     re-queues a failed version, so deleting it leaves nothing for a later fix to run
     against. The status cannot tell the two apart; storage can.
@@ -571,12 +569,6 @@ def _run_cleanup(db) -> PurgeCounts:
     return counts
 
 
-@celery_app.task(name="requeue_stuck_processing")
-def requeue_stuck_processing():
-    # Historical beat messages must not revive retired processing or mutate rows.
-    log.warning("Ignoring retired requeue_stuck_processing task")
-    return 0
-
 @celery_app.task(name="cleanup_soft_deleted")
 def cleanup_soft_deleted():
     """Daily beat task: retention-window GC + expired-share sweep."""
@@ -659,8 +651,8 @@ def _sweep_orphan_s3(db) -> OrphanSweepCounts:
     # a soft-deleted-but-not-yet-purged row still owns its object, and reclaiming it
     # belongs to the retention GC rather than here.
     #
-    # `watermarked/` deliberately contributes nothing. `apply_watermark` writes
-    # `watermarked/{asset_id}/output.*` and nothing in the codebase ever reads it
+    # `watermarked/` deliberately contributes nothing. The retired watermark
+    # render wrote `watermarked/{asset_id}/output.*` and nothing ever read it
     # back, so every object under it is dead weight rather than something with a
     # missing owner (#247).
     for (poster,) in db.query(Project.poster_s3_key).filter(Project.poster_s3_key.isnot(None)):

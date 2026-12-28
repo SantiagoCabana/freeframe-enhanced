@@ -6,10 +6,9 @@ entry spelled `Content-Type` never matches the `content-type` a presigned-PUT
 preflight asks for: the upload fails CORS. A lowercase name matches what
 browsers send whether a store compares exactly or ignoring case.
 
-The list is published in three places that must not drift apart: the rule the
-app writes at startup, the JSON people paste into their own bucket in
-`docs/deployment.md`, and the printout `deploy/freeframe` shows for an own AWS
-bucket.
+The list is published in two places that must not drift apart: the rule the
+app writes at startup and the JSON people paste into their own bucket in
+`docs/deployment.md`.
 """
 import json
 import re
@@ -53,7 +52,7 @@ def _headers_written_at_startup() -> list[list[str]]:
     """`AllowedHeaders` of every rule `ensure_bucket_exists()` writes."""
     client = MagicMock()
     # Patched through MonkeyPatch.context() rather than the fixture so that all
-    # three collectors share the same no-argument signature.
+    # collectors share the same no-argument signature.
     with pytest.MonkeyPatch.context() as patches:
         patches.setattr(s3_service, "_build_s3_client", lambda config=None: client)
         patches.setattr(s3_service, "_is_aws_s3", lambda: False)
@@ -86,24 +85,13 @@ def _headers_in_deployment_docs() -> list[list[str]]:
     ]
 
 
-def _headers_in_deploy_script() -> list[list[str]]:
-    """`AllowedHeaders` of the CORS rules deploy/freeframe prints."""
-    text = (REPO_ROOT / "deploy" / "freeframe").read_text()
-    # The script prints the JSON through `say`, so every quote is backslashed.
-    return [
-        re.findall(r'\\"([^"\\]+)\\"', entries)
-        for entries in re.findall(r'\\"AllowedHeaders\\":\s*\[([^]]*)\]', text)
-    ]
-
-
 @pytest.mark.parametrize(
     "collect",
     [
         _headers_written_at_startup,
         _headers_in_deployment_docs,
-        _headers_in_deploy_script,
     ],
-    ids=["startup_rule", "deployment_docs", "deploy_script"],
+    ids=["startup_rule", "deployment_docs"],
 )
 def test_allowed_headers_are_the_lowercase_list(collect):
     header_lists = collect()

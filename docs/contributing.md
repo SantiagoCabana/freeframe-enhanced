@@ -25,7 +25,7 @@ cd freeframe
 cp .env.example .env
 
 # 3. Start the development environment
-docker compose -f docker-compose.dev.yml up --build
+docker compose -f docker-compose.local.yml up --build
 
 # 4. Open FreeFrame
 open http://localhost:3000
@@ -69,11 +69,9 @@ freeframe/
 │       ├── components/     # React components
 │       ├── lib/            # Utilities and API client
 │       └── stores/         # Zustand state stores
-├── packages/
-│   └── transcoder/         # Video/audio transcoding package
 ├── docs/                   # Documentation
-├── docker-compose.dev.yml  # Development environment
-└── docker-compose.prod.yml # Production environment
+├── docker-compose.local.yml  # Local development stack
+└── docker-compose.yml        # Deployment (Dokploy test2)
 ```
 
 ---
@@ -82,17 +80,17 @@ freeframe/
 
 ### Backend (Python)
 
-Run pytest **from the `/workspace` directory inside the api container** (the repo root is mounted there; running bare `pytest` from the container's default directory misses the repo's `pytest.ini`):
+Run pytest **from the `/workspace` directory inside the api container** (the repo root is mounted there). Its settings live in `apps/api/pytest.ini`:
 
 ```bash
 # Run all tests
-docker compose -f docker-compose.dev.yml exec -w /workspace api python -m pytest apps/api/tests/ -q
+docker compose -f docker-compose.local.yml exec -w /workspace api python -m pytest apps/api/tests/ -q
 
 # Run with verbose output
-docker compose -f docker-compose.dev.yml exec -w /workspace api python -m pytest apps/api/tests/ -v
+docker compose -f docker-compose.local.yml exec -w /workspace api python -m pytest apps/api/tests/ -v
 
 # Run a specific test file
-docker compose -f docker-compose.dev.yml exec -w /workspace api python -m pytest apps/api/tests/test_auth.py -v
+docker compose -f docker-compose.local.yml exec -w /workspace api python -m pytest apps/api/tests/test_auth.py -v
 ```
 
 ### Frontend (TypeScript)
@@ -111,7 +109,7 @@ pnpm --filter web lint
 pnpm --filter web build
 ```
 
-Or inside the container: `docker compose -f docker-compose.dev.yml exec web pnpm test`
+Or inside the container: `docker compose -f docker-compose.local.yml exec web pnpm test`
 
 ### House rules & test gotchas (read before writing tests)
 
@@ -128,13 +126,13 @@ When you change SQLAlchemy models, create a migration:
 
 ```bash
 # Generate a new migration
-docker compose -f docker-compose.dev.yml exec api sh -c "cd apps/api && alembic revision --autogenerate -m 'describe your change'"
+docker compose -f docker-compose.local.yml exec api sh -c "cd apps/api && alembic revision --autogenerate -m 'describe your change'"
 
 # Apply migrations
-docker compose -f docker-compose.dev.yml exec api sh -c "cd apps/api && alembic upgrade head"
+docker compose -f docker-compose.local.yml exec api sh -c "cd apps/api && alembic upgrade head"
 
 # Rollback one migration
-docker compose -f docker-compose.dev.yml exec api sh -c "cd apps/api && alembic downgrade -1"
+docker compose -f docker-compose.local.yml exec api sh -c "cd apps/api && alembic downgrade -1"
 ```
 
 Always review auto-generated migrations before committing.

@@ -5,9 +5,7 @@ const GB = 1024 ** 3
 const h = vi.hoisted(() => {
   const DEFAULT = { storage_limit_bytes: 0, storage_used_bytes: 1024 ** 3 }
   return { DEFAULT, data: DEFAULT as typeof DEFAULT & {
-    upload_part_size_bytes?: number
     allow_original_downloads?: boolean
-    compression_level?: number | null
   } | undefined }
 })
 vi.mock('swr', () => ({ default: () => ({ data: h.data, isLoading: false }), mutate: vi.fn() }))
@@ -148,8 +146,7 @@ describe('InstanceSettingsTab', () => {
     })
   })
 
-  it.each([undefined, 1, 5])('does not expose retired processing controls even with stored compression %s', (compression_level) => {
-    h.data = { ...h.DEFAULT, compression_level, upload_part_size_bytes: 64 * 1024 ** 2 }
+  it('does not expose retired processing controls', () => {
     render(<InstanceSettingsTab />)
     expect(screen.queryByLabelText(/^compression:/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/upload part size/i)).not.toBeInTheDocument()

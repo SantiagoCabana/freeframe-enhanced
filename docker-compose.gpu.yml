@@ -1,3 +1,0 @@
-# Compatibility placeholder for existing Compose invocations. Media is prepared
-# on the desktop; this overlay must never recreate a server processing worker.
-services: {}

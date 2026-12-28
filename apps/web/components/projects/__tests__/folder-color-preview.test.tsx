@@ -5,11 +5,10 @@ import { render } from '@/test/render-with-locale'
 import { useFolderColorPreview } from '@/stores/folder-color-preview-store'
 import type { Folder } from '@/types'
 
-const data = vi.hoisted(() => ({ assets: [] as { id: string; name: string; asset_type: string; thumbnail_url: string }[] }))
-vi.mock('swr', () => ({ default: (key: string | null) => ({ data: key ? data.assets : [] }) }))
 import { FolderCard } from '../folder-card'
 
-afterEach(() => { useFolderColorPreview.setState({ colors: {} }); data.assets = [] })
+afterEach(() => { useFolderColorPreview.setState({ colors: {} }) })
+const cover = (container: HTMLElement) => container.querySelector('img[src="/cover.jpg"]')
 
 describe('folder color preview', () => {
   it.each(['Apply', 'Cancel', 'Automatic preview'])('does not open the folder when using %s or the color selector', async (action) => {
@@ -27,11 +26,10 @@ describe('folder color preview', () => {
   })
 
   it.each([false, true])('shows automatic content and restores it after applying a color (content: %s)', async (hasVideo) => {
-    data.assets = hasVideo ? [{ id: 'v', name: 'Video', asset_type: 'video', thumbnail_url: '/cover.jpg' }] : []
-    const folder = { id: 'f', name: 'Folder', project_id: 'p', item_count: hasVideo ? 1 : 0 } as Folder
+    const folder = { id: 'f', name: 'Folder', project_id: 'p', item_count: hasVideo ? 1 : 0, thumbnail_urls: hasVideo ? ['/cover.jpg'] : [] } as Folder
     const user = userEvent.setup({ pointerEventsCheck: 0 })
-    render(<FolderCard folder={folder} />)
-    expect(!!screen.queryByAltText('Video')).toBe(hasVideo)
+    const { container } = render(<FolderCard folder={folder} />)
+    expect(!!cover(container)).toBe(hasVideo)
     expect(screen.queryByTestId('folder-color-preview')).toBeNull()
     fireEvent.contextMenu(screen.getByText('Folder'))
     await user.click(await screen.findByRole('menuitem', { name: 'Change color' }))
@@ -39,12 +37,12 @@ describe('folder color preview', () => {
     fireEvent.change(within(dialog).getByLabelText('Folder color'), { target: { value: '#123456' } })
     await user.click(within(dialog).getByRole('button', { name: 'Apply' }))
     expect(screen.getByTestId('folder-color-preview')).toHaveStyle({ backgroundColor: '#123456' })
-    expect(screen.queryByAltText('Video')).toBeNull()
+    expect(cover(container)).toBeNull()
     fireEvent.contextMenu(screen.getByText('Folder'))
     await user.click(await screen.findByRole('menuitem', { name: 'Change color' }))
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Automatic preview' }))
     expect(screen.queryByTestId('folder-color-preview')).toBeNull()
-    expect(!!screen.queryByAltText('Video')).toBe(hasVideo)
+    expect(!!cover(container)).toBe(hasVideo)
   })
 
   it('does not change the applied color when cancelled', async () => {

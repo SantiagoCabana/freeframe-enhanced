@@ -1,5 +1,5 @@
 import { getAccessToken, refreshAccessToken } from './auth'
-import { subjectOf } from './upload-owner'
+import { subjectOf } from './jwt-subject'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 

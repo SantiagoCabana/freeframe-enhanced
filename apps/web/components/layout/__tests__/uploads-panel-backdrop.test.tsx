@@ -14,30 +14,19 @@
  * the rail's own behaviour through clicks.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { screen, fireEvent } from '@testing-library/react'
+import { render } from '@/test/render-with-locale'
 
-// The panel's infinite scroll, which jsdom has no implementation for.
-vi.stubGlobal(
-  'IntersectionObserver',
-  class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  },
-)
-import { render, screen, fireEvent } from '@testing-library/react'
-
-vi.mock('@/lib/api', async (orig) => ({
-  ...(await orig<typeof import('@/lib/api')>()),
-  api: { post: vi.fn(), get: vi.fn().mockResolvedValue([]) },
+vi.mock('@/hooks/use-desktop-jobs', async (orig) => ({
+  ...(await orig<typeof import('@/hooks/use-desktop-jobs')>()),
+  useDesktopJobs: () => ({ jobs: [], isLoading: false, error: undefined, mutateDesktopJobs: vi.fn() }),
 }))
 
 import { UploadsPanel } from '../uploads-panel'
-import { useUploadStore } from '@/stores/upload-store'
-import { signInAs } from '@/test/upload-session'
+import { useUploadsPanel } from '@/stores/uploads-panel-store'
 
 beforeEach(() => {
-  signInAs('u1')
-  useUploadStore.setState({ files: [], panelOpen: true, historyLoaded: true, historyHasMore: false })
+  useUploadsPanel.setState({ open: true })
 })
 
 /** The backdrop is the element rendered just before the panel. */
@@ -69,6 +58,6 @@ describe('the uploads panel backdrop', () => {
 
     fireEvent.click(backdrop())
 
-    expect(useUploadStore.getState().panelOpen).toBe(false)
+    expect(useUploadsPanel.getState().open).toBe(false)
   })
 })

@@ -48,7 +48,7 @@ describe('dragging an asset by its thumbnail onto a folder', () => {
     const onDropItems = vi.fn()
     render(
       <Shell>
-        <FolderCard folder={folder} onDropItems={onDropItems} onDropFiles={vi.fn()} />
+        <FolderCard folder={folder} onDropItems={onDropItems} />
       </Shell>,
     )
     window.dispatchEvent(new Event('dragstart'))
@@ -76,7 +76,6 @@ describe('dragging an asset by its thumbnail onto a folder', () => {
           onRenameFolder={noop}
           onDeleteFolder={noop}
           onDropItems={onDropItems}
-          onDropFiles={vi.fn()}
         />
       </Shell>,
     )

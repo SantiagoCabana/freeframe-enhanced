@@ -18,20 +18,18 @@ import {
   Settings,
   MoreVertical,
   Trash2,
+  AlertCircle,
 } from "lucide-react";
 import { cn, formatRelativeTime, formatBytes } from "@/lib/utils";
 import { api, ApiError } from "@/lib/api";
 import { withBasePath } from "@/lib/base-path";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/shared/avatar";
+import { EmptyState } from "@/components/shared/empty-state";
 import { AssetGrid } from "@/components/projects/asset-grid";
 import { DownloadMenu } from "@/components/shared/download-menu";
 import { downloadAsset, fetchAssetDownloadOptions } from "@/lib/asset-download";
 import { CommentPanel } from "@/components/review/comment-panel";
-import { useFileDropRegion } from "@/components/projects/use-file-drop-region";
-import { startDrop } from "@/lib/upload-drop";
-import { currentSubject } from "@/lib/upload-owner";
-import type { Collected } from "@/lib/upload-folder-walk";
 import { useToast } from "@/components/shared/toast";
 import { useBranding } from "@/components/shared/branding-provider";
 import { useAuthStore } from "@/stores/auth-store";
@@ -50,7 +48,6 @@ import { NameDialog } from "@/components/projects/name-dialog";
 import { ShareCreateDialog } from "@/components/projects/share-create-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { usePageTitle } from "@/hooks/use-page-title";
-import { useRefetchOnUploadStatus } from "@/hooks/use-upload-refetch";
 import type {
   Project,
   AssetResponse,
@@ -117,7 +114,7 @@ export default function ProjectDetailPage() {
   const [assetToDelete, setAssetToDelete] = React.useState<AssetResponse | null>(null);
 
   const toast = useToast();
-  const { user, userFetched } = useAuthStore();
+  const { user } = useAuthStore();
   const { poweredByFreeframe } = useBranding();
 
   // A folder write the server refused says why: a name already taken where the
@@ -206,6 +203,7 @@ export default function ProjectDetailPage() {
     : "folder_id=root";
   const {
     data: assets,
+    error: assetsError,
     isLoading: loadingAssets,
     mutate: mutateAssets,
   } = useSWR<AssetResponse[]>(
@@ -214,7 +212,12 @@ export default function ProjectDetailPage() {
   );
 
   // Subfolders for current view
-  const { data: subfolders, mutate: mutateSubfolders } = useSWR<Folder[]>(
+  const {
+    data: subfolders,
+    error: subfoldersError,
+    isLoading: loadingSubfolders,
+    mutate: mutateSubfolders,
+  } = useSWR<Folder[]>(
     showTrash
       ? null
       : `/projects/${projectId}/folders?parent_id=${currentFolderId ?? "root"}`,
@@ -281,7 +284,7 @@ export default function ProjectDetailPage() {
     return map;
   }, [authorUsers, user]);
 
-  const { data: members, error: membersError } = useSWR<ProjectMember[]>(
+  const { data: members } = useSWR<ProjectMember[]>(
     `/projects/${projectId}/members`,
     () => api.get<ProjectMember[]>(`/projects/${projectId}/members`),
   );
@@ -306,32 +309,11 @@ export default function ProjectDetailPage() {
   const currentMember = members?.find((m) => m.user_id === user?.id);
   const currentRole = currentMember?.role ?? "viewer";
   // owner → Full Access, editor → Edit & Share, reviewer → Comment Only, viewer → View Only
-  const canUpload = currentRole === "owner" || currentRole === "editor";
   const canCreateFolder = currentRole === "owner" || currentRole === "editor";
   const canShare = currentRole === "owner" || currentRole === "editor";
   const canManageMembers = currentRole === "owner";
   const canSeeShareLinks = currentRole === "owner" || currentRole === "editor";
   const canComment = currentRole !== "viewer";
-  // Until the members and the signed-in user have both answered, the role
-  // above reads "viewer" without anyone being one. A file dropped then is held
-  // rather than refused, and decided once they answer. A 403 from the members
-  // request is an answer: the caller is not a member (a public project lets
-  // anyone in to view), so they may not upload. Any other failure, or a user
-  // that never loads, hands the drop to the queue instead: the server checks
-  // the role on every upload, and the queue says "Sign in to upload" when there
-  // is no session.
-  const notAMember =
-    membersError instanceof ApiError && membersError.status === 403;
-  const dropRole: "wait" | "allow" | "refuse" = notAMember
-    ? "refuse"
-    : members !== undefined && user
-      ? canUpload
-        ? "allow"
-        : "refuse"
-      : membersError !== undefined || (userFetched && !user)
-        ? "allow"
-        : "wait";
-  const mayDropFiles = false; // Media preparation and uploads belong to Electron/Ingest.
   // delete_comment lets a project owner remove anyone's comment.
   const canModerate = currentRole === "owner";
 
@@ -384,106 +366,6 @@ export default function ProjectDetailPage() {
     setShareDialogOpen(true);
   }
 
-  const refetchGrid = React.useCallback(() => {
-    mutateAssets();
-    mutateSubfolders();
-  }, [mutateAssets, mutateSubfolders]);
-  useRefetchOnUploadStatus(projectId, refetchGrid);
-
-  // ─── Drop files onto the asset area ─────────────────────────────────────
-  //
-  // The drop target is the whole content region rather than the grid, so the
-  // empty state -- which is the case that says "Upload your first asset to get
-  // started" across an inert rectangle -- accepts a drop too, and so does the
-  // blank space below a short row of cards.
-  //
-  // Not the trash and not the share-link list: neither can receive an upload,
-  // and `mayDropFiles` is owner/editor once the role is known, so a reviewer
-  // never gets an affordance that ends in a 403. Whether a dialog is open is
-  // deliberately not part of it; see `useFileDropRegion` for why naming them
-  // one by one does not work.
-  const canDropFiles = mayDropFiles && !showTrash && !showShareLinks;
-
-  /**
-   * Starts a drop or a pick into `folderId`, straight away: its folders are
-   * made under that one and each file is queued into its own, named after the
-   * file (`startDrop`). What the drop left out is said in the Uploads panel.
-   * With no session nothing is queued, since an upload belongs to the account
-   * that added it, and the user is told once for the whole drop. `owner` is
-   * the account the drop was made as, read when it was made: another tab can
-   * sign in as someone else before a held drop starts.
-   */
-  const queueDrop = React.useCallback(
-    (
-      folderId: string | null,
-      dropped: Collected | Promise<Collected>,
-      owner: string | null,
-    ) => {
-      void startDrop(
-        dropped,
-        { projectId, projectName: project?.name, folderId },
-        owner,
-      ).then((outcome) => {
-        if (outcome.kind === "signed-out") toast.error("Sign in to upload");
-        if (outcome.kind === "account-changed")
-          toast.error("Another account signed in, so nothing was uploaded");
-      });
-    },
-    [projectId, project?.name, toast],
-  );
-
-  // Drops made while the role is still loading, each with the project it was
-  // made on so a drop never lands in a project the user has since left. Drops
-  // held for a project the user has left are discarded on purpose. What a drop
-  // held is read during the drop all the same (it cannot be read later), and
-  // only started once the role is known.
-  const heldDrops = React.useRef<
-    {
-      projectId: string;
-      folderId: string | null;
-      dropped: Promise<Collected>;
-      owner: string | null;
-    }[]
-  >([]);
-
-  const startDroppedUploads = React.useCallback(
-    (folderId: string | null, dropped: Promise<Collected>) => {
-      const owner = currentSubject();
-      if (dropRole === "wait") {
-        heldDrops.current.push({ projectId, folderId, dropped, owner });
-        return;
-      }
-      queueDrop(folderId, dropped, owner);
-    },
-    [dropRole, projectId, queueDrop],
-  );
-
-  React.useEffect(() => {
-    if (dropRole === "wait") return;
-    const held = heldDrops.current.filter((d) => d.projectId === projectId);
-    heldDrops.current = [];
-    if (held.length === 0) return;
-    if (dropRole === "refuse") {
-      toast.error("You don't have permission to upload to this project");
-      return;
-    }
-    for (const d of held) queueDrop(d.folderId, d.dropped, d.owner);
-  }, [dropRole, projectId, queueDrop, toast]);
-
-  const {
-    regionRef: dropRegion,
-    regionProps,
-    showRegionFrame,
-    fileDragTarget: fileDragFolderId,
-    setFolderTarget,
-    onDropToFolder: handleDropFilesToFolder,
-  } = useFileDropRegion({
-    enabled: canDropFiles,
-    currentFolderId,
-    onUploadFiles: startDroppedUploads,
-  });
-
-
   const handleSelectFolder = React.useCallback(
     (folderId: string | null) => {
       setCurrentFolderId(folderId);
@@ -504,14 +386,7 @@ export default function ProjectDetailPage() {
     // all of which are outside this element and were still losing the tab.
     <div className="flex h-full flex-col lg:flex-row overflow-hidden">
       {/* ─── Main Content ───────────────────────────────────────────────── */}
-      {/* The wrapper carries the drag handlers and the overlay. It does not
-          scroll, so `inset` on the overlay is the region someone can see rather
-          than the whole scroll height, and the border stays where the eye is. */}
-      <div
-        ref={dropRegion}
-        className="relative flex-1 flex min-w-0 h-full"
-        {...regionProps}
-      >
+      <div className="relative flex-1 flex min-w-0 h-full">
       <div
         className="flex-1 flex flex-col min-w-0 bg-bg-primary h-full overflow-y-auto"
         onClick={() => setSelectedAsset(null)}
@@ -616,6 +491,15 @@ export default function ProjectDetailPage() {
                 </div>
               )}
             </div>
+          ) : (assetsError && !assets) || (subfoldersError && !subfolders) ? (
+            <div className="rounded-lg border border-border bg-bg-secondary">
+              <EmptyState
+                icon={AlertCircle}
+                title={t('loadFailed')}
+                description={t('loadFailedHint')}
+                action={{ label: t('retry'), onClick: () => { void mutateAssets(); void mutateSubfolders(); } }}
+              />
+            </div>
           ) : (
             <AssetGrid
               assets={assets ?? []}
@@ -625,7 +509,8 @@ export default function ProjectDetailPage() {
               projectName={project?.name ?? 'Project'}
               heading={currentFolderId ? folderPath[folderPath.length - 1]?.name : project?.name}
               folderTree={tree ?? []}
-              isLoading={loadingAssets}
+              // Both halves of the listing must arrive before an empty folder can be declared.
+              isLoading={loadingAssets || loadingSubfolders}
               assignees={assigneesMap}
               thumbnails={thumbnails}
               versionCounts={versionCounts}
@@ -667,9 +552,6 @@ export default function ProjectDetailPage() {
                     }
                   : undefined
               }
-              onDropFilesToFolder={canDropFiles ? handleDropFilesToFolder : undefined}
-              onFileDragOverFolder={canDropFiles ? setFolderTarget : undefined}
-              fileDragTarget={fileDragFolderId}
               onDropToFolder={async (targetFolderId, assetIds, folderIds) => {
                 try {
                   await bulkMove(assetIds, folderIds, targetFolderId);
@@ -789,16 +671,6 @@ export default function ProjectDetailPage() {
           )}
         </div>
       </div>
-      {showRegionFrame && (
-        // pointer-events-none is load-bearing: an overlay that takes the
-        // pointer swallows the dragleave and the drop underneath it, so the
-        // marking would stick and the drop would never arrive.
-        <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-accent bg-accent/10">
-          <span className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white shadow-lg">
-            Drop to upload
-          </span>
-        </div>
-      )}
       </div>
 
       {/* ─── Right Panel (Comments + Fields tabs, or Share Link Settings) ─ */}

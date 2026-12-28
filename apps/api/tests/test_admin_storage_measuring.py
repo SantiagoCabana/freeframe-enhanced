@@ -8,7 +8,7 @@ touches only never-measured rows, measures the trash the figure counts, never
 overwrites a measurement, pages, cannot run twice at once and gives up on a
 store that is down; NULL is "not measured yet", never a zero folded into a
 total; and one definition of used storage across the header, the project row,
-the member indicator and the upload guard.
+and the member indicator.
 
 The sums run against real Postgres: a grouped SUM over joins is the whole
 feature and the mock session cannot execute one. `AGENTS.md` has people run the
@@ -124,62 +124,6 @@ def test_the_measurement_listings_are_bounded_and_the_sweep_keeps_the_shared_cli
     s3_service.prefix_size_bytes("processed/p/a/v")
     assert used == [s3_service._get_listing_client()]
 
-
-@pytest.mark.parametrize(
-    "fails", [False, True], ids=["storage available", "storage unavailable"],
-)
-def test_retired_transcode_leaves_storage_measurement_to_maintenance(monkeypatch, fails):
-    """An old job cannot write measurements, regardless of storage availability."""
-    from unittest.mock import MagicMock
-    from apps.api.tasks import transcode_tasks
-    media_file = MagicMock(derived_size_bytes=None, version_id=uuid.uuid4())
-    db = MagicMock()
-
-    def _size(prefix):
-        if fails:
-            raise RuntimeError("ListObjectsV2 timed out")
-        return 7_777_777
-    monkeypatch.setattr("apps.api.services.s3_service.prefix_size_bytes", _size)
-    with pytest.raises(RuntimeError, match="retired"):
-        transcode_tasks.process_asset.run(str(uuid.uuid4()), str(media_file.version_id))
-    assert media_file.derived_size_bytes is None
-    db.flush.assert_not_called()
-
-
-def test_retired_process_asset_cannot_change_status_or_storage_counters(monkeypatch):
-    """Historical jobs leave existing versions intact; maintenance retains the layout."""
-    from unittest.mock import MagicMock
-    from apps.api.tasks import transcode_tasks
-    order = []
-
-    class _RecordingVersion:
-        """A version row that writes each status change into `order`."""
-
-        id: uuid.UUID
-        processing_status: ProcessingStatus
-
-        def __init__(self):
-            self.id = uuid.uuid4()
-            object.__setattr__(self, "processing_status", ProcessingStatus.uploading)
-
-        def __setattr__(self, name, value):
-            if name == "processing_status":
-                order.append(("status", value))
-            object.__setattr__(self, name, value)
-
-    version = _RecordingVersion()
-    asset = MagicMock(id=uuid.uuid4(), project_id=uuid.uuid4(), asset_type=AssetType.image)
-    media_file = MagicMock(derived_size_bytes=None, version_id=version.id)
-    db = MagicMock()
-    db.query.return_value.filter.return_value.first.side_effect = [version, asset, media_file]
-    monkeypatch.setattr("apps.api.database.SessionLocal", lambda: db)
-    with pytest.raises(RuntimeError, match="retired"):
-        transcode_tasks.process_asset.run(str(asset.id), str(version.id))
-    assert order == []
-    db.query.assert_not_called()
-    assert storage_tasks.output_prefix_for(
-        asset.project_id, asset.id, version.id,
-    ) == f"processed/{asset.project_id}/{asset.id}/{version.id}"
 
 # ── the backfill ──────────────────────────────────────────────────────────────
 
@@ -538,17 +482,16 @@ def test_the_project_file_rows_are_assets_largest_first_and_versions_newest_firs
         (6_000, None, 10_000, False),    # not measured yet
     ],
 )
-def test_no_free_space_in_the_header_means_exactly_a_refused_upload(
+def test_the_header_free_space_is_the_cap_minus_the_one_used_figure(
     seed, as_user, original, derived, cap, binned,
 ):
-    """The biconditional the panel promises: the header reports 0 free if and only if the
-    guard refuses the next byte, checked both ways round, so neither a header that
-    under-reports nor a guard that over-accepts can pass. `GET /instance/settings` is the
-    same capacity on a member's screen, so it cannot be a third number.
+    """The header reports 0 free exactly when one more byte would pass the cap, and
+    `GET /instance/settings` is the same capacity on a member's screen, so it cannot
+    be a third number.
 
-    The biconditional and the free-space arithmetic hold whatever else the database
-    holds, because both sides read the same figure; the two counters that are about this
-    test's own rows are deltas on a baseline taken before it seeds."""
+    Both sides read the same figure whatever else the database holds; the two
+    counters that are about this test's own rows are deltas on a baseline taken
+    before it seeds."""
     base = admin_panel.storage_summary(seed.db)
     admin = seed.user(superadmin=True)
     owner = seed.user()
@@ -560,10 +503,8 @@ def test_no_free_space_in_the_header_means_exactly_a_refused_upload(
         seed.trash(project)
     summary = as_user(admin).get("/admin/storage").json()["summary"]
     free = summary["free_bytes"]
-    guard_refuses = storage_service.storage_cap_error(seed.db, 1) is not None
-    assert (free == 0) == guard_refuses, (
-        f"header free={free}, guard refuses one byte={guard_refuses}"
-    )
+    full = summary["used_bytes"] + 1 > cap
+    assert (free == 0) == full, f"header free={free}, one more byte over the cap={full}"
     assert summary["unmeasured_files"] - base["unmeasured_files"] == (
         1 if derived is None else 0
     )
@@ -574,16 +515,8 @@ def test_no_free_space_in_the_header_means_exactly_a_refused_upload(
     assert as_user(owner).get("/instance/settings").json()["storage_used_bytes"] == (
         summary["used_bytes"]
     ) == storage_service.instance_storage_used_bytes(seed.db)
-    if summary["used_bytes"] <= cap:
-        # The free figure is bytes the guard really takes, down to the last one.
-        assert free == cap - summary["used_bytes"]
-        assert storage_service.storage_cap_error(seed.db, free) is None
-        assert storage_service.storage_cap_error(seed.db, free + 1) is not None
-    else:
-        # Already over the cap: the header floors free at 0 rather than printing
-        # a negative, and nothing at all goes through, not even nothing.
-        assert free == 0
-        assert storage_service.storage_cap_error(seed.db, 0) is not None
+    # Already over the cap, the header floors free at 0 rather than printing a negative.
+    assert free == max(0, cap - summary["used_bytes"])
 
 
 def test_a_project_figure_and_its_admin_row_count_the_same_bytes(seed):

@@ -92,7 +92,7 @@ def unmeasured_media_rows(db, limit: int | None = None, after: tuple | None = No
 
 
 def output_prefix_for(project_id, asset_id, version_id) -> str:
-    """The prefix a transcode writes under, as `tasks.transcode_tasks` builds it.
+    """The version prefix media lives under (`processed/{project}/{asset}/{version}`).
 
     Derived from the ids rather than read from `s3_key_processed`, because that
     column holds the HLS prefix for video but a single object key for audio and

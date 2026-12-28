@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
-import { useUploadStore, visibleFiles, isOnItsWay, uploadsThatWouldStop } from '@/stores/upload-store'
+import { useUploadsPanel } from '@/stores/uploads-panel-store'
 import { useNotificationStore } from '@/stores/notification-store'
 import { useBranding } from '@/components/shared/branding-provider'
 import { useResolvedTheme } from '@/hooks/use-resolved-theme'
@@ -27,7 +27,6 @@ import { ThemedDefaultLogo } from '@/components/shared/themed-default-logo'
 import useSWR from 'swr'
 import { api } from '@/lib/api'
 import { StorageUsage, StorageRing } from '@/components/shared/storage-usage'
-import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useAfterClose } from '@/components/shared/item-menu'
 import { DesktopAppDownload } from './desktop-app-download'
 import { useDesktopJobs, isDesktopJobActive, isDesktopJobMoving } from '@/hooks/use-desktop-jobs'
@@ -51,23 +50,18 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const [languageOpen, setLanguageOpen] = React.useState(false)
   const pathname = usePathname()
   const { user, logout, isSuperAdmin } = useAuthStore()
-  const togglePanel = useUploadStore((s) => s.togglePanel)
-  const setPanelOpen = useUploadStore((s) => s.setPanelOpen)
-  const panelOpen = useUploadStore((s) => s.panelOpen)
-  // Only when open: every store write is a write of the persisted upload rows.
-  const closeUploadsPanel = () => { if (panelOpen) setPanelOpen(false) }
-  // A count, not the rows, so progress writes don't re-render the sidebar.
-  // The signed-in account's uploads only, though another's may still be running.
-  const browserUploads = useUploadStore((s) => visibleFiles(s).filter(isOnItsWay).length)
-  // The desktop app's jobs count too: a video converting on someone's machine
+  const togglePanel = useUploadsPanel((s) => s.toggle)
+  const setPanelOpen = useUploadsPanel((s) => s.setOpen)
+  const panelOpen = useUploadsPanel((s) => s.open)
+  const closeUploadsPanel = () => setPanelOpen(false)
+  // Uploads come from the desktop app: a video converting on someone's machine
   // is an upload on its way, even with the panel closed.
   const { jobs: desktopJobs, mutateDesktopJobs } = useDesktopJobs(Boolean(user))
   // The sidebar is mounted once per signed-in page, so it holds the one live
   // connection; the panel shares the same SWR key and refreshes with it.
   useDesktopJobsLive(Boolean(user), () => { void mutateDesktopJobs() })
-  const appUploads = desktopJobs.filter(isDesktopJobActive).length
-  const activeUploads = browserUploads + appUploads
-  const uploadsMoving = browserUploads > 0 || desktopJobs.some(isDesktopJobMoving)
+  const activeUploads = desktopJobs.filter(isDesktopJobActive).length
+  const uploadsMoving = desktopJobs.some(isDesktopJobMoving)
   const { fetchNotifications } = useNotificationStore()
   const { orgName, orgLogoDark, orgLogoLight } = useBranding()
   // Resolved, not the raw preference: 'system' is neither 'light' nor 'dark',
@@ -79,24 +73,11 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
     darkUrl: orgLogoDark,
     lightUrl: orgLogoLight,
   })
-  // The Log out confirmation, and how many uploads it says will stop. Counted
-  // when the item is picked and left alone after, so the sentence does not
-  // change under the pointer, or while the dialog fades out.
-  const [logoutAsk, setLogoutAsk] = React.useState({ open: false, uploads: 0 })
-
-  // Logging out loads /login, which takes every upload this tab is running or
-  // holding with it, so ask first. Nothing is cleared until the answer is yes.
-  //
-  // The question is asked once the menu has fully closed, not from inside the
-  // pick: a dialog that opens while the closing menu still holds <body> at
+  // The language dialog opens once the menu has fully closed, not from inside
+  // the pick: a dialog that opens while the closing menu still holds <body> at
   // `pointer-events: none` saves that lock as the value to restore, and the
   // page can stay unclickable after Cancel. See `useAfterClose`.
   const { schedule: afterMenuCloses, onCloseAutoFocus } = useAfterClose()
-  function requestLogout() {
-    const n = uploadsThatWouldStop()
-    if (n === 0) logout()
-    else afterMenuCloses(() => setLogoutAsk({ open: true, uploads: n }))
-  }
   const { data: instance } = useSWR<InstanceSettings>(
     '/instance/settings',
     () => api.get<InstanceSettings>('/instance/settings'),
@@ -294,7 +275,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator className="my-1 h-px bg-border" />
                 <DropdownMenu.Item
-                  onSelect={requestLogout}
+                  onSelect={logout}
                   className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-status-error hover:bg-status-error/10 focus:outline-none"
                 >
                   <LogOut className="h-4 w-4" />
@@ -325,15 +306,6 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       </aside>
 
       <LanguageDialog open={languageOpen} onOpenChange={setLanguageOpen} />
-
-      <ConfirmDialog
-        open={logoutAsk.open}
-        onOpenChange={(open) => setLogoutAsk((ask) => ({ ...ask, open }))}
-        title={`${logoutAsk.uploads} ${logoutAsk.uploads === 1 ? 'upload' : 'uploads'} will stop. Log out anyway?`}
-        confirmLabel="Log out"
-        variant="danger"
-        onConfirm={logout}
-      />
     </>
   )
 }

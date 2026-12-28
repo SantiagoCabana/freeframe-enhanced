@@ -48,12 +48,12 @@ export function Header({ onSearchOpen }: HeaderProps) {
   const t = useTranslations('navigation')
   const pathname = usePathname()
   const { labels, extraCrumbs } = useBreadcrumbStore()
-  const urlCrumbs = buildBreadcrumbs(pathname, labels, { projects: t('projects'), notifications: t('notifications'), settings: t('settings'), new: t('new'), upload: t('upload') })
+  const urlCrumbs = buildBreadcrumbs(pathname, labels, { projects: t('projects'), notifications: t('notifications'), settings: t('settings'), new: t('new') })
   const breadcrumbs = [...urlCrumbs, ...extraCrumbs.map((c) => ({ label: c.label, href: c.href ?? '' }))]
 
   return (
-    <div className="sticky top-0 z-20 border-b border-border bg-bg-primary">
-    <header className="flex h-14 items-center gap-4 px-4">
+    <div className="sticky top-0 z-20 bg-bg-primary">
+    <header className="flex h-14 items-center gap-4 border-b border-border px-4">
       <nav aria-label={t('breadcrumbs')} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto whitespace-nowrap text-[13px]">
         {breadcrumbs.map((crumb, index) => (
           <React.Fragment key={`${crumb.href}-${index}`}>

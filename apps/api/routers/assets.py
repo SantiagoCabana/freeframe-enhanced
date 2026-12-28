@@ -24,13 +24,6 @@ from ..services.downloads import (
     original_allowed_for_download, pick_or_refuse,
 )
 from .hls_proxy import create_hls_token
-from ..schemas.upload import (
-    InitiateUploadRequest, InitiateUploadResponse,
-    ALLOWED_MIME_TYPES, mime_to_asset_type,
-)
-from ..services.storage import choose_part_size, upload_guard_error
-from ..services.versions import next_version_number
-from ..services.s3_service import create_multipart_upload
 
 router = APIRouter(tags=["assets"])
 
@@ -498,18 +491,6 @@ def list_download_options(
         DownloadOption(id=c.id, label=c.label, format=c.format, size_bytes=c.size_bytes)
         for c in choices
     ]
-
-
-@router.post("/assets/{asset_id}/versions", response_model=InitiateUploadResponse)
-def initiate_new_version(
-    asset_id: uuid.UUID,
-    body: InitiateUploadRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    from ..services.media_processing import require_media_processing
-
-    require_media_processing()
 
 
 @router.patch("/assets/{asset_id}/assignment", response_model=AssetResponse)

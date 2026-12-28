@@ -8,15 +8,12 @@ import { getServerBranding } from "@/lib/branding-server";
 import { accentVars } from "@/lib/accent";
 import { withBasePath } from "@/lib/base-path";
 import { logoUrlFromApi } from "@/lib/branding-logo";
-import { serverUploadConcurrency } from "@/lib/runtime-config";
 import { getInitialLocale } from "@/lib/locale-server";
 import { LocaleProvider } from "@/components/shared/locale-provider";
 import "./globals.css";
 
-// Rendered per request so the container's environment is read when the server
-// starts serving, not when the image was built. The published web image is one
-// build for every install, so settings such as the upload concurrency have to
-// reach the page at runtime (see lib/runtime-config.ts).
+// Rendered per request so branding and the language cookie are read for each
+// visit, not frozen when the image was built.
 export const dynamic = "force-dynamic";
 
 const dmSans = DM_Sans({
@@ -76,7 +73,6 @@ export default async function RootLayout({
     <html
       lang={locale}
       suppressHydrationWarning
-      data-ff-upload-concurrency={String(serverUploadConcurrency())}
       style={accent as React.CSSProperties | undefined}
     >
       <head>

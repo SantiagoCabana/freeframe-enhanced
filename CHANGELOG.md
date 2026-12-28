@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **Server-side media processing code.** The transcoder package, the retired transcode and watermark tasks, the browser upload API (`/upload/*`), `POST /assets/{id}/versions` and `POST /assets/{id}/apply-watermark` are gone; they already answered 410. Videos are prepared and uploaded by the desktop app through `/hls-ingest/*`. The instance settings API no longer returns `upload_part_size_bytes` or the compression fields; their database columns are kept. The `TRANSCODER_*`, `TRANSCODING_CONCURRENCY` and `STUCK_PROCESSING_TIMEOUT_HOURS` variables are no longer read and can be removed from env files.
+- **Browser upload code in the web app.** The upload queue, file drag-and-drop onto projects and folders, and the "new version queued" notice are gone; they called the retired upload API. Dropping a file anywhere in the web is refused without leaving the page. The Uploads panel now lists the desktop app's work in progress and failures, plus your recently uploaded videos, and signing out no longer asks about uploads in progress. Moving videos and folders by dragging still works.
+- **The Playwright suite in `e2e/`.** It only tested browser uploads, which no longer exist. Its CI type check and Dependabot entry are gone with it.
+- **The upstream installer and its compose overlays.** `install.sh`, `deploy/freeframe` (with its systemd backup timer and bats tests) and `docker-compose.prod.yml`, `.https.yml`, `.images.yml`, `.storage.yml` and `.gpu.yml` are gone. The only deploy file is now `docker-compose.yml` at the repository root (it was `deploy/docker-compose.test2.yml`; Dokploy's compose path must change with it). The local development stack is `docker-compose.local.yml` (was `docker-compose.dev.yml`). `UPLOAD_CONCURRENCY` and `CELERY_LOGLEVEL` are no longer read. `docs/deployment.md` now describes this deployment only.
+- **Leftover root files.** The unused Turborepo setup (`turbo.json`, the root `package.json` and its `pnpm-lock.yaml`), `CODE_OF_CONDUCT.md` and the root `CONTRIBUTING.md` (the guide is `docs/contributing.md`) are gone. `pytest.ini` moved to `apps/api/`. `SECURITY.md` and the issue template now send security reports to this repository's GitHub advisories instead of the original project.
+
 ### Changed
+- Translate the uploads panel, clarify its empty states, align its header, and remove the clear-history button.
 - Remove the duplicate notifications button from the sidebar; activity remains in the header.
 - Improve dialog sizing, scrolling, and themed popovers on narrow screens.
 - Expand the activity menu and remove the dashboard's floating and video-header attribution badges.
@@ -104,6 +112,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **J, K and L shuttle the video player like an edit suite.** L plays forward and each further press goes faster (2x, 4x, 8x); J does the same in reverse; K stops. Pressing the opposite key switches direction at 1x. J and L used to jump 10 seconds; the arrow keys still jump 5. (#589 by @jdanna)
 
 ### Fixed
+- Opening a project with many folders is much faster. The folder list now gets its item counts and three cover images per folder in a few batched queries, instead of two queries per folder plus one request per folder card.
+- Opening a project no longer flashes "No assets" before its folders load, and a failed project or folder load now shows a retry message instead of an empty library.
 - **Garage: avatar and logo uploads no longer fail the CORS preflight.** Browsers lowercase every header name in `Access-Control-Request-Headers` and Garage compares `AllowedHeaders` exactly, so a rule listing `Content-Type` rejected presigned PUTs that send a content type. The automatic bucket setup, the CORS JSON in `docs/deployment.md` and the installer's printout now use lowercase names. A lowercase name matches what browsers send whether a store compares exactly or ignoring case. The new rule applies on the next API restart; if your key cannot set bucket CORS, update it by hand from `docs/deployment.md`. (#580, #603 by @jeremy-pixelated)
 - **Compare's comment panels no longer re-render on every playback frame, and annotation and timecode buttons pause playback again.** Comment updates and pane-local seeking remain live. (#170, #582 by @WhyTan00)
 - **The production API container no longer logs `Control server error: [Errno 13] Permission denied: '/home/appuser'` on every start.** Its runtime user was created without a home directory while `HOME` still pointed at one, so gunicorn's arbiter could not create its control socket under `$HOME/.gunicorn`; runtime control of a production container (`gunicornc -c 'show workers'`) works now. (#605, #611 by @jeremy-pixelated)

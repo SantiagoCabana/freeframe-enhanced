@@ -23,10 +23,8 @@ import { CompareOverlay } from '@/components/review/compare/compare-overlay'
 import { useReviewStore } from '@/stores/review-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { useComments } from '@/hooks/use-comments'
-import { useSSE } from '@/hooks/use-sse'
 import { api } from '@/lib/api'
 import { projectFolderHref } from '@/lib/project-links'
-import { useUploadStore, visibleFiles } from '@/stores/upload-store'
 import { useToast } from '@/components/shared/toast'
 import { useBreadcrumbStore } from '@/stores/breadcrumb-store'
 import { useViewStore } from '@/stores/view-store'
@@ -52,10 +50,9 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const { asset, versions, isLoading, refetchComments, refetchVersions, togglePlayback } = useReview()
+  const { asset, versions, isLoading, refetchComments, togglePlayback } = useReview()
   const { currentVersion, isDrawingMode, focusedCommentId, playheadTime, seekTo, setFocusedCommentId, setActiveAnnotation } = useReviewStore()
   const { user } = useAuthStore()
-  const addDropNote = useUploadStore((s) => s.addDropNote)
   const toast = useToast()
   const setExtraCrumbs = useBreadcrumbStore((s) => s.setExtraCrumbs)
   const setLabel = useBreadcrumbStore((s) => s.setLabel)
@@ -199,60 +196,6 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
     addReaction,
     removeReaction,
   } = useComments(asset?.id || '', currentVersion?.id || '')
-
-  // Keep the version list live: when a new version transcodes, revalidate so it
-  // appears/updates in the switcher without a hard refresh (#118). The review
-  // provider's versions are plain state, not SWR, so nothing else refetches them.
-  const refetchIfThisAsset = (eventAssetId: string) => {
-    if (eventAssetId === asset?.id) refetchVersions()
-  }
-  useSSE(asset?.project_id, {
-    onTranscodeProgress: (d) => refetchIfThisAsset(d.asset_id),
-    onTranscodeComplete: (d) => refetchIfThisAsset(d.asset_id),
-    onTranscodeFailed: (d) => refetchIfThisAsset(d.asset_id),
-  })
-
-  // Transcode events are not the only thing that changes this list. Discarding
-  // an upload deletes its version and produces no event at all, so the switcher
-  // went on offering a version that was gone -- still labelled "Uploading",
-  // which was the one thing it certainly was not.
-  //
-  // The store says when it has changed versions behind the panel -- a discard,
-  // or a cancel, which is sent as one -- and says it after the server has
-  // answered, since refetching earlier would race the request that does the
-  // deleting and fetch the version back.
-  const versionsRevision = useUploadStore((s) => s.versionsRevision)
-  const lastVersionsRevision = useRef(versionsRevision)
-  // Not gated on `asset` having loaded. The ref moves either way, so a bump
-  // arriving while `GET /assets/{id}` was in flight used to be dropped for good,
-  // and `refetchVersions` needs only the route's `assetId`.
-  useEffect(() => {
-    if (lastVersionsRevision.current === versionsRevision) return
-    lastVersionsRevision.current = versionsRevision
-    refetchVersions()
-  }, [versionsRevision, refetchVersions])
-
-  // A New Version file waits for its turn behind the other uploads. Until its
-  // initiate has answered there is no version to show, so the page says what
-  // is going on instead of looking as if nothing was picked. The same counter
-  // as above is bumped when the version exists, which is when the list is
-  // refetched: no guess at how long the wait is.
-  //
-  // Only this asset's own version rows: a queued new asset has no `assetId`.
-  //
-  // The row the queue is holding on (the probe) says why instead, as it does in
-  // the panel: "waiting for other uploads" is not true of it. A string, so the
-  // selector is stable between renders.
-  const assetIdForQueue = asset?.id
-  const versionQueueLine = useUploadStore((s) => {
-    if (assetIdForQueue === undefined) return ''
-    const queued = visibleFiles(s).filter((f) => f.status === 'queued' && f.assetId === assetIdForQueue)
-    if (queued.length === 0) return ''
-    const reason = queued.find((f) => f.holdReason)?.holdReason
-    if (reason === 'connection') return 'Waiting for connection'
-    if (reason === 'storage') return 'Waiting for storage'
-    return 'New version queued, waiting for other uploads'
-  })
 
   // Deep-link to a specific comment from notification (?commentId=...)
   // Runs once after comments are loaded — seeks to timecode, focuses comment, shows annotation
@@ -599,27 +542,6 @@ function ReviewScreenInner({ projectId }: { projectId: string }) {
           ref={mediaRootRef}
           className="flex min-w-0 flex-1 flex-col overflow-y-auto bg-bg-primary md:p-4"
         >
-          {/* What a New Version is waiting for, over the media and not over the
-              comments beside it. A zero-height anchor rather than a row or a
-              `relative` column: a line that took room would change the stage's
-              size cap (`--ff-stage-max`, measured once per layout, not when
-              something appears), and positioning the column would move the
-              containing block of everything absolute inside the viewer.
-
-              The region is always mounted and only its text changes. One
-              created together with its text is not reliably announced. */}
-          <div className="relative z-10 h-0 shrink-0">
-            <div
-              role="status"
-              className="pointer-events-none absolute inset-x-0 top-2 flex justify-center px-3"
-            >
-              {versionQueueLine ? (
-                <span className="rounded-md border border-border bg-bg-secondary/95 px-3 py-1.5 text-xs text-text-secondary shadow-lg">
-                  {versionQueueLine}
-                </span>
-              ) : null}
-            </div>
-          </div>
           {/* Media viewer */}
           <div className="flex h-full min-h-[320px] w-full shrink-0 flex-col">
             {renderMediaViewer()}

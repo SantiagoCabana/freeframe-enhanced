@@ -4,7 +4,7 @@ Deleting a project only sets `Project.deleted_at`, and there is no route that
 undoes it. `GET /projects/{id}`, the project list and the member list already
 answered 404 for it, but every other signed-in route checked membership alone,
 so members could keep listing its assets and folders, editing, approving,
-uploading new versions, minting and managing share links, and changing its
+minting and managing share links, and changing its
 branding, metadata and collections until the retention purge.
 
 Guarded here, each route against a real Postgres through the real app, first on
@@ -16,16 +16,10 @@ once the project is deleted:
     a role goes through them;
   * `require_project_visible` does the same for the listings a public project
     also opens to non-members (assets, folders, folder tree);
-  * routes a comment's author or an upload's starter reaches without a role
-    check (editing, deleting a comment or its attachment; presigning, resuming
-    and completing an upload) refuse with the same 404;
+  * routes a comment's author reaches without a role check (editing, deleting
+    a comment or its attachment) refuse with the same 404;
   * routes gated by `can_access_asset` keep its 403, pinned here so the table is
     complete.
-
-Aborting an upload is left open on purpose: it is what the web client's Cancel
-sends, and it disposes of the upload's bytes now. Refusing it too would only
-leave them for the reaper. It never promotes an upload in a deleted project,
-even one whose object is already assembled: that is recorded failed.
 
 `/me/notifications` leaves out notifications about a deleted project's assets
 (and a trashed asset's), since each names the asset and quotes the comment.
@@ -41,10 +35,6 @@ from apps.api.tests.test_share_links_trashed_content import (  # noqa: F401  (fi
 
 GONE = (404, {"detail": "Project not found"})
 NO_ACCESS = (403, {"detail": "Access denied"})
-
-
-class StorageReached(Exception):
-    """Raised by the storage stubs: the request got past every guard."""
 
 
 def _seed_more(db, w):
@@ -90,15 +80,6 @@ def _seed_more(db, w):
                      original_filename="v2.mov", mime_type="video/quicktime",
                      file_size_bytes=1000, s3_key_raw=w.upload_key))
     db.flush()
-
-
-def _upload_body(w, **extra):
-    return {"s3_key": w.upload_key, "upload_id": "up-1", "version_id": str(w.upload.id), **extra}
-
-
-def _new_version_body(w):
-    return {"project_id": str(w.project.id), "asset_name": "A", "original_filename": "v3.mov",
-            "mime_type": "video/quicktime", "file_size_bytes": 1000}
 
 
 # (id, who, method, path, body, refused with). `path` and `body` take the world.
@@ -149,7 +130,6 @@ ROUTES = [
     ("collection-share-delete", "editor", "DELETE",
      lambda w: f"/projects/{w.project.id}/collections/{w.collection.id}/share/{w.collection_share.id}",
      None, GONE),
-    ("upload-initiate", "editor", "POST", lambda w: "/upload/initiate", _new_version_body, GONE),
     # folder
     ("folder-rename", "editor", "PATCH", lambda w: f"/folders/{w.F.id}", lambda w: {"name": "F2"}, GONE),
     ("folder-delete", "editor", "DELETE", lambda w: f"/folders/{w.F.id}", None, GONE),
@@ -170,7 +150,6 @@ ROUTES = [
     ("asset-downloads", "viewer", "GET", lambda w: f"/assets/{w.A.id}/downloads", None, NO_ACCESS),
     ("asset-update", "editor", "PATCH", lambda w: f"/assets/{w.A.id}", lambda w: {"name": "A2"}, GONE),
     ("asset-delete", "editor", "DELETE", lambda w: f"/assets/{w.A.id}", None, GONE),
-    ("asset-new-version", "editor", "POST", lambda w: f"/assets/{w.A.id}/versions", _new_version_body, GONE),
     ("asset-assignment-update", "editor", "PATCH", lambda w: f"/assets/{w.A.id}/assignment",
      lambda w: {"due_date": None}, GONE),
     ("asset-assignment", "viewer", "GET", lambda w: f"/assets/{w.A.id}/assignment", None, GONE),
@@ -192,7 +171,6 @@ ROUTES = [
     ("asset-metadata", "viewer", "GET", lambda w: f"/assets/{w.A.id}/metadata", None, GONE),
     ("asset-metadata-put", "editor", "PUT", lambda w: f"/assets/{w.A.id}/metadata",
      lambda w: [{"field_id": str(w.field.id), "value": "12"}], GONE),
-    ("asset-apply-watermark", "editor", "POST", lambda w: f"/assets/{w.A.id}/apply-watermark", None, GONE),
     ("asset-comments", "viewer", "GET", lambda w: f"/assets/{w.A.id}/comments", None, NO_ACCESS),
     ("asset-comment-create", "viewer", "POST", lambda w: f"/assets/{w.A.id}/comments",
      lambda w: {"version_id": str(w.v.id), "body": "hi"}, NO_ACCESS),
@@ -220,12 +198,6 @@ ROUTES = [
     ("comment-react", "viewer", "POST", lambda w: f"/comments/{w.comment.id}/react",
      lambda w: {"emoji": "+1"}, NO_ACCESS),
     ("comment-reactions", "viewer", "GET", lambda w: f"/comments/{w.comment.id}/reactions", None, NO_ACCESS),
-    # upload (the owner started it)
-    ("upload-presign-part", "owner", "POST", lambda w: "/upload/presign-part",
-     lambda w: _upload_body(w, part_number=1), GONE),
-    ("upload-parts", "owner", "GET", lambda w: f"/upload/{w.upload.id}/parts", None, GONE),
-    ("upload-complete", "owner", "POST", lambda w: "/upload/complete",
-     lambda w: _upload_body(w, asset_id=str(w.A.id)), GONE),
 ]
 
 # Share-link management, for each kind of link a project holds.
@@ -244,26 +216,6 @@ for _kind in ("asset", "folder", "project", "multi"):
     ]
 
 
-@pytest.fixture
-def storage(monkeypatch):
-    """Storage stubs for the upload routes. Each records its name and raises, so a
-    request that got past every guard shows up in the list (and answers 500)."""
-    import apps.api.routers.assets as assets_module
-    import apps.api.routers.upload as upload_module
-
-    reached = []
-
-    def stub(name):
-        def call(*a, **k):
-            reached.append(name)
-            raise StorageReached(name)
-        return call
-
-    for name in ("abort_multipart_upload",):
-        monkeypatch.setattr(upload_module, name, stub(name))
-    return reached
-
-
 def _request(client, w, who, method, path, body):
     return client.request(method, path(w), json=body(w) if body else None,
                           headers=_auth(getattr(w, who)))
@@ -271,31 +223,22 @@ def _request(client, w, who, method, path, body):
 
 @pytest.mark.parametrize("name,who,method,path,body,refused",
                          ROUTES, ids=[r[0] for r in ROUTES])
-def test_the_route_works_on_the_live_project(client, db, storage, name, who, method, path, body, refused):
+def test_the_route_works_on_the_live_project(client, db, name, who, method, path, body, refused):
     """The control: the same request is one the route accepts while the project is live."""
     w = _seed(db)
     _seed_more(db, w)
     r = _request(client, w, who, method, path, body)
-    if name.startswith("upload-") or name in ("asset-new-version", "asset-apply-watermark"):
-        assert r.status_code == 410
-        assert storage == []
-        return
-    assert r.status_code < 300 or storage, (name, r.status_code, r.text)
+    assert r.status_code < 300, (name, r.status_code, r.text)
 
 
 @pytest.mark.parametrize("name,who,method,path,body,refused",
                          ROUTES, ids=[r[0] for r in ROUTES])
-def test_the_route_is_refused_once_the_project_is_deleted(client, db, storage, name, who, method, path, body, refused):
+def test_the_route_is_refused_once_the_project_is_deleted(client, db, name, who, method, path, body, refused):
     w = _seed(db)
     _seed_more(db, w)
     _trash_project(client, db, w)
     r = _request(client, w, who, method, path, body)
-    if name.startswith("upload-") or name in ("asset-new-version", "asset-apply-watermark"):
-        assert r.status_code == 410
-        assert storage == []
-        return
     assert (r.status_code, r.json()) == refused, (name, r.status_code, r.text)
-    assert storage == [], name
 
 
 def test_an_unknown_project_answers_like_a_deleted_one(client, db):
@@ -334,61 +277,6 @@ def test_get_project_member_finds_no_membership_in_a_deleted_project(client, db)
     assert get_project_member(db, w.project.id, w.viewer.id) is not None
     _trash_project(client, db, w)
     assert get_project_member(db, w.project.id, w.viewer.id) is None
-
-
-def test_aborting_an_upload_into_a_deleted_project_still_resolves_it(client, db, monkeypatch):
-    """The one upload route left open, so a cancelled upload is still resolved
-    instead of sitting at `uploading` until the reaper."""
-    import apps.api.routers.upload as upload_module
-    from apps.api.models.asset import ProcessingStatus
-
-    aborted = []
-    monkeypatch.setattr(upload_module, "abort_multipart_upload", lambda key, uid: aborted.append(uid))
-    w = _seed(db)
-    _seed_more(db, w)
-    _trash_project(client, db, w)
-    r = client.post("/upload/abort", json=_upload_body(w), headers=_auth(w.owner))
-    assert r.status_code == 204, r.text
-    assert aborted == ["up-1"]
-    db.expire_all()
-    assert w.upload.processing_status == ProcessingStatus.failed
-
-
-def _abort_assembled(client, db, monkeypatch, trash):
-    """Abort an upload whose object storage already holds at full size: the
-    CompleteMultipartUpload succeeded but its status was never saved."""
-    import apps.api.routers.upload as upload_module
-
-    triggered = []
-    monkeypatch.setattr(upload_module, "abort_multipart_upload", lambda key, uid: None)
-    monkeypatch.setattr("apps.api.tasks.celery_app.send_task_safe",
-                        lambda *args, **kwargs: triggered.append(args))
-    w = _seed(db)
-    _seed_more(db, w)
-    if trash:
-        _trash_project(client, db, w)
-    r = client.post("/upload/abort", json=_upload_body(w), headers=_auth(w.owner))
-    assert r.status_code == 204, r.text
-    db.expire_all()
-    return w, triggered
-
-
-def test_aborting_an_assembled_upload_does_not_process_it_in_a_live_project(client, db, monkeypatch):
-    """Retiring a pending upload never creates a multimedia job."""
-    from apps.api.models.asset import ProcessingStatus
-    w, triggered = _abort_assembled(client, db, monkeypatch, trash=False)
-    assert w.upload.processing_status == ProcessingStatus.failed
-    assert triggered == []
-
-
-def test_aborting_an_assembled_upload_never_promotes_it_into_a_deleted_project(client, db, monkeypatch):
-    """/upload/complete refuses a deleted project's upload, so abort must not
-    publish the same object by the back door: it is recorded failed, for the
-    project's purge, and nothing is transcoded."""
-    from apps.api.models.asset import ProcessingStatus
-    w, triggered = _abort_assembled(client, db, monkeypatch, trash=True)
-    assert w.upload.processing_status == ProcessingStatus.failed
-    assert triggered == []
 
 
 def _notify_everyone(db, w):

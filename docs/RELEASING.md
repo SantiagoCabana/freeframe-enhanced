@@ -34,9 +34,6 @@ Releases before v1.21.0 have no images.
      release goes there, even ones whose PR had no user-facing entry of its own
      (test infra, internal refactors, etc.). Nobody who had a PR merged this
      release should be invisible in the CHANGELOG.
-   - **Bump the `docker-compose.images.yml` default to `X.Y.Z`** (no `v`) in the
-     same release PR; CI fails otherwise. The release PR is no longer
-     CHANGELOG-only, so CI runs on it.
 2. Tag the release commit and push the tag:
    ```bash
    git tag vX.Y.Z <commit>      # usually main's HEAD
@@ -104,19 +101,6 @@ release (soak it as `latest`, smoke-test, watch for breakage reports).
   a rebuild) and checks they match. If that last step fails, re-run the
   workflow with the same tag; repeating it is harmless.
 
-**The installer's command uses `latest` for now.** The install command in the
-README and `docs/deployment.md` (`sudo bash -c "$(curl -fsSL .../latest/install.sh)"`) names
-the `latest` ref, and so do the published-images download commands there. When
-the first release containing the installer (and `docker-compose.images.yml`) is
-promoted to `stable`, switch those commands to `stable` in a docs PR. The stable
-install command must name the channel too:
-`sudo FREEFRAME_CHANNEL=stable bash -c "$(curl -fsSL .../stable/install.sh)"`.
-`install.sh` cannot see the URL it was downloaded from, and both it and the
-`freeframe` command default to `latest` when no channel is given, so a bare
-`bash -c` of the stable URL installs a server that follows `latest`. Keep the
-`bash -c` form: a piped `curl ... | sudo bash` cannot ask its questions under
-sudo-rs (Ubuntu 26.04), and install.sh stops it.
-
 ## Rolling back a bad release
 
 `stable` is just a pointer — move it back to the last good tag:
@@ -125,8 +109,7 @@ sudo-rs (Ubuntu 26.04), and install.sh stops it.
   (e.g. `v1.3.0`).
 - Rolling back to a release from before images were published (anything older
   than v1.21.0) needs `branch_only: true`. It moves the branch and leaves the
-  `stable` image tag where it was; those releases' compose files build from
-  source and never read it. It is refused for a tag that has published images.
+  `stable` image tag where it was. It is refused for a tag that has published images.
 - Optionally edit the bad GitHub Release to mark it clearly broken. The
   immutable `vX.Y.Z` tag stays as-is; only the `stable` pointer retreats.
 
@@ -136,8 +119,7 @@ sudo-rs (Ubuntu 26.04), and install.sh stops it.
   anonymous `docker pull` works. GitHub creates a package as private and has
   no API to change that; if a new package is ever added, make it public by
   hand after its first push (org Packages, the package, Package settings,
-  Change visibility), or the published-images compose files and the installer
-  fail to pull it.
+  Change visibility), or an anonymous pull fails.
 
 - `stable` and `latest` branches were created at **v1.3.1**.
 - `latest`/`stable` must **not** have required-review branch protection, or the

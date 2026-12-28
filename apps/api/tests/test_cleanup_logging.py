@@ -78,15 +78,6 @@ def test_reaper_disabled_is_a_warning(monkeypatch, caplog):
     assert rec.levelno == logging.WARNING
 
 
-def test_requeue_disabled_is_a_warning(monkeypatch, caplog):
-    caplog.set_level(logging.INFO, logger="celery.cleanup")
-    monkeypatch.setattr(settings, "stuck_processing_timeout_hours", 0)
-    assert ct.requeue_stuck_processing() == 0
-
-    [rec] = _records(caplog, "Ignoring retired requeue_stuck_processing")
-    assert rec.levelno == logging.WARNING
-
-
 def test_orphan_sweep_disabled_is_a_warning(monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger="celery.cleanup")
     monkeypatch.setattr(settings, "orphan_sweep_grace_hours", 0)

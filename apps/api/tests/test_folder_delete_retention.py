@@ -4,12 +4,9 @@ import uuid
 from datetime import datetime, timezone
 
 import pytest
-from fastapi import BackgroundTasks
 from sqlalchemy.orm import Session
 
 import apps.api.routers.folders as folders_module
-import apps.api.routers.upload as upload_module
-import apps.api.tasks.cleanup_tasks as cleanup
 from apps.api.models.asset import (
     Asset,
     AssetType,
@@ -21,7 +18,6 @@ from apps.api.models.asset import (
 from apps.api.models.folder import Folder
 from apps.api.models.project import Project, ProjectMember, ProjectRole, ProjectType
 from apps.api.models.user import User
-from apps.api.schemas.upload import AbortUploadRequest
 
 
 @pytest.fixture
@@ -184,27 +180,3 @@ def test_restoring_folder_restores_an_in_flight_upload_with_it(db):
     assert _committed(db, Folder, folder.id).deleted_at is None
     assert _committed(db, Asset, asset.id).deleted_at is None
     assert _committed(db, AssetVersion, version.id).deleted_at is None
-
-
-def test_discarded_upload_stays_out_when_its_folder_is_restored(db, monkeypatch):
-    owner, _, folder, asset, version, s3_key = _seed(
-        db, status=ProcessingStatus.uploading
-    )
-    monkeypatch.setattr(upload_module, "abort_multipart_upload", lambda *_: None)
-    monkeypatch.setattr(cleanup, "abort_multipart_upload", lambda *_: None)
-    monkeypatch.setattr(cleanup, "delete_object", lambda *_: None)
-    monkeypatch.setattr(cleanup, "delete_prefix", lambda *_: None)
-
-    _delete_folder(db, folder.id, owner)
-    body = AbortUploadRequest(
-        s3_key=s3_key,
-        upload_id=version.upload_id,
-        version_id=version.id,
-        discard=True,
-    )
-    upload_module.abort_upload(body, BackgroundTasks(), db=db, current_user=owner)
-
-    _restore_folder(db, folder.id, owner)
-
-    assert _committed(db, Asset, asset.id).deleted_at is not None
-    assert _committed(db, AssetVersion, version.id).deleted_at is not None

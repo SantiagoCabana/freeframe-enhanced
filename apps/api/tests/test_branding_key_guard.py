@@ -1,4 +1,4 @@
-"""Branding logo keys, and the upload abort target, are only what the server issued.
+"""Branding logo keys are only what the server issued.
 
 A project's `logo_s3_key` and the five instance logo columns hold storage keys
 the client hands back after uploading. Responses sign them (the instance ones on
@@ -10,10 +10,6 @@ could name any object in the bucket and all of those then acted on it.
 Each is now held to the prefix its own upload step issues
 (`branding/<project id>/logo/<name>`, `branding/<slot>/<name>`), at store, sign
 and delete, plus a migration that clears stored values of any other shape.
-
-`/upload/abort` is in here too: it aborted whatever key and upload id the body
-named, after proving ownership of a version only. It now aborts the version's
-own stored upload and refuses a request whose values do not match it.
 
 Everything runs against a real Postgres (`real_db`), through the real app.
 Storage calls are recorded rather than made.
@@ -41,11 +37,10 @@ def _fake_sign(key, *a, **k):
 
 @pytest.fixture
 def s3(monkeypatch):
-    """Record what would be signed, deleted and aborted; nothing reaches storage."""
+    """Record what would be signed and deleted; nothing reaches storage."""
     from apps.api.services import s3_service
     import apps.api.tasks.cleanup_tasks as ct
-    import apps.api.routers.upload as upload_module
-    calls = {"signed": [], "deleted": [], "aborted": []}
+    calls = {"signed": [], "deleted": []}
 
     def sign(key, *a, **k):
         calls["signed"].append(key)
@@ -55,8 +50,6 @@ def s3(monkeypatch):
     monkeypatch.setattr(s3_service, "delete_object", lambda key: calls["deleted"].append(key))
     monkeypatch.setattr(ct, "delete_object", lambda key: calls["deleted"].append(key))
     monkeypatch.setattr(ct, "delete_prefix", lambda key: calls["deleted"].append(key))
-    monkeypatch.setattr(upload_module, "abort_multipart_upload",
-                        lambda key, upload_id: calls["aborted"].append((key, upload_id)))
     monkeypatch.setattr(s3_service, "head_object_size", lambda key: 1024)  # avatar-confirm's 2 MB check
     return calls
 
@@ -425,80 +418,6 @@ def test_instance_reset_still_deletes_an_issued_logo(api, real_db, s3, instance_
 
     assert api(admin).delete("/instance/branding/logo/favicon").status_code == 200
     assert s3["deleted"] == [own]
-
-
-# ── upload abort ─────────────────────────────────────────────────────────────
-
-def _uploading_version(real_db, owner, project, upload_id):
-    from apps.api.models.asset import Asset, AssetType, AssetVersion, MediaFile, ProcessingStatus, FileType
-    asset = Asset(project_id=project.id, name="a", asset_type=AssetType.video, created_by=owner.id)
-    real_db.add(asset); real_db.flush()
-    v = AssetVersion(asset_id=asset.id, version_number=1, processing_status=ProcessingStatus.uploading,
-                     created_by=owner.id, upload_id=upload_id)
-    real_db.add(v); real_db.flush()
-    key = f"raw/{project.id}/{asset.id}/{v.id}/original.mp4"
-    real_db.add(MediaFile(version_id=v.id, file_type=FileType.video, original_filename="a.mp4",
-                          mime_type="video/mp4", file_size_bytes=10, s3_key_raw=key))
-    real_db.flush()
-    return v, key
-
-
-@pytest.fixture
-def two_uploads(real_db):
-    alice, mallory = _user(real_db, "alice"), _user(real_db, "mallory")
-    a_version, a_key = _uploading_version(real_db, alice, _project(real_db, alice), "alice-upload")
-    m_version, m_key = _uploading_version(real_db, mallory, _project(real_db, mallory), "mallory-upload")
-    return {"alice": (alice, a_version, a_key), "mallory": (mallory, m_version, m_key)}
-
-
-def _abort(client, version, key, upload_id):
-    return client.post("/upload/abort", json={
-        "s3_key": key, "upload_id": upload_id, "version_id": str(version.id)})
-
-
-def test_abort_refuses_a_key_that_is_not_the_versions(api, real_db, s3, two_uploads):
-    mallory, m_version, _ = two_uploads["mallory"]
-    _, a_version, a_key = two_uploads["alice"]
-
-    resp = _abort(api(mallory), m_version, a_key, "alice-upload")
-
-    assert resp.status_code == 404
-    assert s3["aborted"] == []
-    real_db.refresh(m_version); real_db.refresh(a_version)
-    assert m_version.processing_status.value == a_version.processing_status.value == "uploading"
-
-
-def test_abort_refuses_an_upload_id_that_is_not_the_versions(api, real_db, s3, two_uploads):
-    mallory, m_version, m_key = two_uploads["mallory"]
-
-    resp = _abort(api(mallory), m_version, m_key, "alice-upload")
-
-    assert resp.status_code == 403
-    assert s3["aborted"] == []
-    real_db.refresh(m_version)
-    assert m_version.processing_status.value == "uploading"
-
-
-def test_abort_with_the_versions_own_values_still_works(api, real_db, s3, two_uploads):
-    mallory, m_version, m_key = two_uploads["mallory"]
-
-    resp = _abort(api(mallory), m_version, m_key, "mallory-upload")
-
-    assert resp.status_code == 204, resp.text
-    assert s3["aborted"] == [(m_key, "mallory-upload")]
-    real_db.refresh(m_version)
-    assert m_version.processing_status.value == "failed"
-
-
-def test_abort_of_a_version_from_before_upload_ids_were_stored(api, real_db, s3):
-    """NULL upload_id is accepted, as presign-part and complete accept it; the key is still pinned."""
-    owner = _user(real_db, "owner")
-    v, key = _uploading_version(real_db, owner, _project(real_db, owner), None)
-
-    resp = _abort(api(owner), v, key, "legacy-id")
-
-    assert resp.status_code == 204
-    assert s3["aborted"] == [(key, "legacy-id")]
 
 
 # ── avatar-confirm ordering ──────────────────────────────────────────────────

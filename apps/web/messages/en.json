@@ -1,5 +1,22 @@
 {
-  "home": { "recent": "Recent videos", "loading": "Loading videos…", "error": "Could not load recent videos.", "empty": "There are no recent videos yet.", "previous": "Previous videos", "next": "Next videos", "duration": "Duration", "videoMenu": "Menu for {name}", "openVideo": "Open {name}", "library": "My library", "myProjects": "My Projects", "sharedProjects": "Shared with Me", "publicProjects": "Public Projects", "newProject": "New Project", "noProjects": "No projects yet", "noProjectsDescription": "Create your first project to start organizing assets.", "createFirst": "Create your first project", "organize": "Organize and review your media assets", "createDescription": "Create a new project to organize your assets.", "projectName": "Project name", "projectPlaceholder": "e.g. Brand Campaign", "description": "Description", "optionalDescription": "Optional description…", "cancel": "Cancel", "create": "Create project", "nameRequired": "Project name is required.", "createFailed": "Failed to create project." },
+  "uploadsPanel": {
+    "title": "Uploads",
+    "active": "Active",
+    "complete": "Complete",
+    "failed": "Failed",
+    "desktopApp": "Desktop app",
+    "appCount": "{count} in the app",
+    "close": "Close uploads",
+    "somethingFailed": "Something failed",
+    "emptyActive": "No active uploads",
+    "emptyComplete": "No completed uploads",
+    "emptyFailed": "No failed uploads",
+    "emptyActiveHint": "Videos the desktop app is preparing or uploading show up here.",
+    "emptyCompleteHint": "Videos you uploaded recently will appear here.",
+    "emptyFailedHint": "Uploads that failed or were cancelled in the desktop app will appear here."
+  },
+
+  "home": { "recent": "Recent videos", "loading": "Loading videos…", "error": "Could not load recent videos.", "empty": "There are no recent videos yet.", "previous": "Previous videos", "next": "Next videos", "duration": "Duration", "videoMenu": "Menu for {name}", "openVideo": "Open {name}", "library": "My library", "myProjects": "My Projects", "sharedProjects": "Shared with Me", "publicProjects": "Public Projects", "newProject": "New Project", "noProjects": "No projects yet", "noProjectsDescription": "Create your first project to start organizing assets.", "createFirst": "Create your first project", "organize": "Organize and review your media assets", "createDescription": "Create a new project to organize your assets.", "projectName": "Project name", "projectPlaceholder": "e.g. Brand Campaign", "description": "Description", "optionalDescription": "Optional description…", "cancel": "Cancel", "create": "Create project", "nameRequired": "Project name is required.", "createFailed": "Failed to create project.", "projectsError": "Could not load projects", "projectsErrorHint": "Check your connection and try again. Nothing was deleted.", "retry": "Try again" },
   "library": {
     "sortedBy": "Sorted by",
     "custom": "Custom",
@@ -38,7 +55,6 @@
     "shareLinks": "Share links",
     "recentlyDeleted": "Recently Deleted",
     "projectMenu": "Project menu",
-    "upload": "Upload",
     "selectAll": "Select all",
     "itemCount": "{count, plural, one {# item} other {# items}}",
     "libraryContents": "Library contents",
@@ -54,7 +70,13 @@
     "desktopJobsFailed": "Failed",
     "desktopJobsCancelled": "Cancelled",
     "desktopJobsApp": "App",
-    "menu": "{name} menu", "select": "Select {name}", "deselect": "Deselect {name}", "download": "Download", "copyAssetUrl": "Copy Asset URL", "rename": "Rename", "delete": "Delete", "createShareLink": "Create Share Link"
+    "menu": "{name} menu", "select": "Select {name}", "deselect": "Deselect {name}", "download": "Download", "copyAssetUrl": "Copy Asset URL", "rename": "Rename", "delete": "Delete", "createShareLink": "Create Share Link",
+    "emptyProject": "This project has no videos yet",
+    "emptyFolder": "This folder is empty",
+    "emptyHint": "Videos uploaded from the desktop app will appear here.",
+    "loadFailed": "Could not load this folder",
+    "loadFailedHint": "Check your connection and try again. Nothing was deleted.",
+    "retry": "Try again"
   },
   "navigation": {
     "library": "My library",
@@ -81,7 +103,6 @@
     "hidePanel": "Hide panel",
     "projects": "Projects",
     "new": "New",
-    "upload": "Upload",
     "breadcrumbs": "Breadcrumb"
   },
   "language": {

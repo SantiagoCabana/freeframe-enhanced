@@ -72,14 +72,4 @@ describe('root layout runtime config', () => {
   it('renders per request, so the container environment is read at start', () => {
     expect(dynamic).toBe('force-dynamic')
   })
-
-  it('puts the upload concurrency on <html> for the browser to read', async () => {
-    getServerBranding.mockResolvedValue(null)
-    vi.stubEnv('UPLOAD_CONCURRENCY', '4')
-
-    const html = renderToStaticMarkup(await RootLayout({ children: null }))
-    const doc = new DOMParser().parseFromString(html, 'text/html')
-
-    expect(doc.documentElement.getAttribute('data-ff-upload-concurrency')).toBe('4')
-  })
 })

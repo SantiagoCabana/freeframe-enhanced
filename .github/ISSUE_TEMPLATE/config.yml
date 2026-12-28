@@ -7,5 +7,5 @@ contact_links:
     url: https://github.com/Techiebutler/freeframe/discussions/categories/ideas
     about: Not sure it's a concrete feature request yet? Start a discussion.
   - name: Security Vulnerability
-    url: https://github.com/Techiebutler/freeframe/blob/main/SECURITY.md
-    about: Please report security issues privately — see our security policy.
+    url: https://github.com/SantiagoCabana/freeframe-enhanced/security/advisories/new
+    about: Please report security issues privately through a GitHub security advisory.

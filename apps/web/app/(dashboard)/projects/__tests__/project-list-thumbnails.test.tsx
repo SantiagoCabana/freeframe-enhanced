@@ -9,14 +9,17 @@ import spanish from '@/messages/es.json'
 // The list view drew one purple gradient for every project, where the grid
 // shows each project's poster or its own gradient. Both now show the same.
 
-const { viewState, projects, videos } = vi.hoisted(() => ({
+const { viewState, projects, videos, swrState } = vi.hoisted(() => ({
+  swrState: { projectsError: null as Error | null, mutate: (() => undefined) as () => void },
   viewState: { layout: 'list' as 'grid' | 'list' },
   projects: [] as Project[],
   videos: [] as { id: string; project_id: string; name: string; asset_type: 'video'; created_by: string; created_at: string; thumbnail_url: string | null; latest_version?: { files: { duration_seconds: number }[] } }[],
 }))
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('swr', () => ({ default: (key: string | null) => ({ data: key === '/projects' ? projects : key?.startsWith('/me/assets?') ? videos : [], isLoading: false, mutate: vi.fn() }) }))
+vi.mock('swr', () => ({ default: (key: string | null) => key === '/projects' && swrState.projectsError
+  ? { data: undefined, error: swrState.projectsError, isLoading: false, mutate: swrState.mutate }
+  : { data: key === '/projects' ? projects : key?.startsWith('/me/assets?') ? videos : [], isLoading: false, mutate: vi.fn() } }))
 vi.mock('@/lib/api', () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }))
 vi.mock('@/hooks/use-page-title', () => ({ usePageTitle: () => undefined }))
 vi.mock('@/hooks/use-projects-view-ready', () => ({ useProjectsViewReady: () => true }))
@@ -78,6 +81,20 @@ describe('project pictures in the list view', () => {
     expect(screen.getByRole('heading', { name: 'Mi biblioteca' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Mis proyectos' })).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Nuevo proyecto' }).length).toBeGreaterThan(0)
+  })
+  it('shows a retryable error instead of "no projects" when the list fails to load', () => {
+    const mutate = vi.fn()
+    swrState.projectsError = new Error('offline')
+    swrState.mutate = mutate
+    try {
+      render(<ProjectsPage />)
+      expect(screen.queryByText('No projects yet')).not.toBeInTheDocument()
+      expect(screen.getByText('Could not load projects')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(mutate).toHaveBeenCalledTimes(1)
+    } finally {
+      swrState.projectsError = null
+    }
   })
   it('shows recent videos before projects with links to their detail pages', () => {
     videos.push({ id: 'v1', project_id: 'p1', name: 'Recent lesson', asset_type: 'video', created_by: 'other', created_at: '2026-01-01', thumbnail_url: null })

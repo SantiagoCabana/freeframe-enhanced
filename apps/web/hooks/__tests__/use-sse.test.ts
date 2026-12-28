@@ -325,7 +325,7 @@ describe('useSSE with relative NEXT_PUBLIC_API_URL', () => {
   // Regression for issue #46: deployments behind nginx set NEXT_PUBLIC_API_URL
   // to a relative path like "/api". `new URL("/api/events/abc")` throws
   // "Failed to construct 'URL': Invalid URL" without a base, crashing the
-  // dashboard the moment UploadSSEBridge first opens an SSE connection.
+  // page the moment it first opens an SSE connection.
   it('builds a valid URL when NEXT_PUBLIC_API_URL is a relative path', async () => {
     vi.stubEnv('NEXT_PUBLIC_API_URL', '/api')
     vi.resetModules()

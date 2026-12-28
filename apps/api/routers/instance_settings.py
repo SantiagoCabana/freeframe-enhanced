@@ -11,7 +11,6 @@ from ..models.instance_settings import InstanceSettings
 from ..routers.users import require_admin
 from ..schemas.instance_settings import InstanceSettingsUpdate, InstanceSettingsResponse
 from ..services import storage as storage_service
-from ..services.media_processing import require_media_processing
 
 router = APIRouter(tags=["instance_settings"])
 
@@ -40,9 +39,6 @@ def _build_response(db: Session, row: InstanceSettings | None, user: User) -> In
     return InstanceSettingsResponse(
         storage_limit_bytes=row.storage_limit_bytes if row else 0,
         storage_used_bytes=storage_service.instance_storage_used_bytes(db),
-        upload_part_size_bytes=(
-            (row.upload_part_size_bytes if row else 0) if user.is_superadmin else None
-        ),
         allow_original_downloads=(
             (row.allow_original_downloads if row else False) if user.is_superadmin else None
         ),
@@ -57,11 +53,10 @@ def get_instance_settings(
     current_user: User = Depends(get_current_user),
 ):
     """Any authenticated member: instance storage limit + current usage. Admins
-    also get the upload part size and whether outsiders may download originals.
+    also get whether outsiders may download originals.
 
-    Read-only: does not create the settings row. Defaults to unlimited (0) and
-    automatic part sizing (0) when no row exists yet — only PUT creates the
-    singleton row.
+    Read-only: does not create the settings row. Defaults to unlimited (0) when
+    no row exists yet — only PUT creates the singleton row.
     """
     return _build_response(db, db.query(InstanceSettings).first(), current_user)
 
@@ -73,8 +68,6 @@ def update_instance_settings(
     current_user: User = Depends(require_admin),
 ):
     """Admin only: update instance settings."""
-    if body.model_fields_set & {"compression_level", "upload_part_size_bytes"}:
-        require_media_processing()
     row = get_or_create_instance_settings(db)
     if body.storage_limit_bytes is not None:
         row.storage_limit_bytes = body.storage_limit_bytes

@@ -7,6 +7,7 @@ import useSWR from "swr";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Plus,
+  AlertCircle,
   FolderOpen,
   X,
   Users,
@@ -265,6 +266,7 @@ export default function ProjectsPage() {
 
   const {
     data: projects,
+    error: projectsError,
     isLoading,
     mutate,
   } = useSWR<Project[]>("/projects", () => api.get<Project[]>("/projects"));
@@ -508,6 +510,15 @@ export default function ProjectsPage() {
             ))}
           </div>
         )
+      ) : projectsError && !projects ? (
+        <div className="rounded-xl border border-border bg-bg-secondary">
+          <EmptyState
+            icon={AlertCircle}
+            title={t('projectsError')}
+            description={t('projectsErrorHint')}
+            action={{ label: t('retry'), onClick: () => mutate() }}
+          />
+        </div>
       ) : !projects || projects.length === 0 ? (
         <div className="rounded-xl border border-border bg-bg-secondary">
           <EmptyState

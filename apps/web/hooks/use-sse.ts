@@ -5,25 +5,6 @@ import { getAccessToken, refreshAccessToken } from '@/lib/auth'
 
 // ─── Event payload types ──────────────────────────────────────────────────────
 
-export interface TranscodeProgressEvent {
-  asset_id: string
-  /** Absent from a worker that predates it. */
-  version_id?: string
-  percent: number
-}
-
-export interface TranscodeCompleteEvent {
-  asset_id: string
-  version_id: string
-}
-
-export interface TranscodeFailedEvent {
-  asset_id: string
-  /** Absent from a worker that predates it. */
-  version_id?: string
-  error: string
-}
-
 export interface NewCommentEvent {
   asset_id: string
   comment_id: string
@@ -41,9 +22,6 @@ export interface ApprovalUpdatedEvent {
 }
 
 export type SSEEventType =
-  | 'transcode_progress'
-  | 'transcode_complete'
-  | 'transcode_failed'
   | 'new_comment'
   | 'comment_resolved'
   | 'approval_updated'
@@ -51,9 +29,6 @@ export type SSEEventType =
 export interface SSEEvent {
   type: SSEEventType
   data:
-    | TranscodeProgressEvent
-    | TranscodeCompleteEvent
-    | TranscodeFailedEvent
     | NewCommentEvent
     | CommentResolvedEvent
     | ApprovalUpdatedEvent
@@ -62,9 +37,6 @@ export interface SSEEvent {
 // ─── Hook options ─────────────────────────────────────────────────────────────
 
 export interface UseSSEOptions {
-  onTranscodeProgress?: (data: TranscodeProgressEvent) => void
-  onTranscodeComplete?: (data: TranscodeCompleteEvent) => void
-  onTranscodeFailed?: (data: TranscodeFailedEvent) => void
   onNewComment?: (data: NewCommentEvent) => void
   onCommentResolved?: (data: CommentResolvedEvent) => void
   onApprovalUpdated?: (data: ApprovalUpdatedEvent) => void
@@ -104,9 +76,6 @@ function isExpiringSoon(token: string): boolean {
 
 export function useSSE(projectId: string | null | undefined, options: UseSSEOptions = {}): UseSSEReturn {
   const {
-    onTranscodeProgress,
-    onTranscodeComplete,
-    onTranscodeFailed,
     onNewComment,
     onCommentResolved,
     onApprovalUpdated,
@@ -118,9 +87,6 @@ export function useSSE(projectId: string | null | undefined, options: UseSSEOpti
 
   // Stable callback refs so reconnects don't need to re-register handlers
   const callbackRefs = React.useRef({
-    onTranscodeProgress,
-    onTranscodeComplete,
-    onTranscodeFailed,
     onNewComment,
     onCommentResolved,
     onApprovalUpdated,
@@ -128,9 +94,6 @@ export function useSSE(projectId: string | null | undefined, options: UseSSEOpti
 
   React.useEffect(() => {
     callbackRefs.current = {
-      onTranscodeProgress,
-      onTranscodeComplete,
-      onTranscodeFailed,
       onNewComment,
       onCommentResolved,
       onApprovalUpdated,
@@ -213,45 +176,6 @@ export function useSSE(projectId: string | null | undefined, options: UseSSEOpti
           // No longer allowed to see this project: reconnecting would only be
           // refused, again and again, for as long as the tab stays open.
           destroyed = true
-        }
-      })
-
-      // ── transcode_progress ──
-      es.addEventListener('transcode_progress', (e: MessageEvent) => {
-        if (destroyed) return
-        try {
-          const data = JSON.parse(e.data) as TranscodeProgressEvent
-          const event: SSEEvent = { type: 'transcode_progress', data }
-          setLastEvent(event)
-          callbackRefs.current.onTranscodeProgress?.(data)
-        } catch {
-          // ignore malformed events
-        }
-      })
-
-      // ── transcode_complete ──
-      es.addEventListener('transcode_complete', (e: MessageEvent) => {
-        if (destroyed) return
-        try {
-          const data = JSON.parse(e.data) as TranscodeCompleteEvent
-          const event: SSEEvent = { type: 'transcode_complete', data }
-          setLastEvent(event)
-          callbackRefs.current.onTranscodeComplete?.(data)
-        } catch {
-          // ignore malformed events
-        }
-      })
-
-      // ── transcode_failed ──
-      es.addEventListener('transcode_failed', (e: MessageEvent) => {
-        if (destroyed) return
-        try {
-          const data = JSON.parse(e.data) as TranscodeFailedEvent
-          const event: SSEEvent = { type: 'transcode_failed', data }
-          setLastEvent(event)
-          callbackRefs.current.onTranscodeFailed?.(data)
-        } catch {
-          // ignore malformed events
         }
       })
 

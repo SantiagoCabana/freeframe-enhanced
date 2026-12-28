@@ -44,12 +44,12 @@ FreeFrame is a monorepo with two main applications and supporting infrastructure
 
 | Component | Role |
 |-----------|------|
-| **Traefik** | Reverse proxy, opt-in SSL via Let's Encrypt (`docker-compose.https.yml`), routes `/api/*` to backend and `/` to frontend |
+| **Traefik** | Reverse proxy and HTTPS, managed by Dokploy; routes `/api/*` to backend and `/` to frontend |
 | **Next.js** | Server-rendered frontend, handles UI, auth cookies, client-side media playback |
 | **FastAPI** | REST API, auth, business logic, SSE events, S3 presigned URLs |
 | **PostgreSQL** | Primary datastore for all entities (users, projects, assets, comments, etc.) |
 | **Redis** | Message broker for Celery task queues, magic code TTL storage |
-| **S3 Storage** | Stores all media files (originals, transcoded outputs, thumbnails) |
+| **S3 Storage** | Stores all media files (HLS packages, thumbnails, older originals and transcodes) |
 | **Electron / Ingest** | Separate applications: local video preparation, direct object upload and HLS version registration |
 | **Email Workers** | Celery workers that send transactional emails (invites, magic codes, notifications) |
 | **Maintenance Worker** | Celery worker for scheduled housekeeping: retention GC, stale-upload reaper, orphan sweep |
@@ -59,46 +59,11 @@ FreeFrame is a monorepo with two main applications and supporting infrastructure
 
 ## Data Flow
 
-### Historical upstream upload and processing (retired)
+### Media upload
 
-```
-User uploads file
-    │
-    ▼
-Frontend initiates multipart upload
-    │
-    ▼
-API creates presigned URLs ──▶ Frontend uploads chunks directly to S3
-    │
-    ▼
-Frontend calls /upload/complete
-    │
-    ▼
-API dispatches Celery task ──▶ Worker downloads from S3
-                                   │
-                                   ▼
-                               FFmpeg processes file
-                                   │
-                                   ▼
-                               Worker uploads outputs to S3
-                                   │
-                                   ▼
-Frontend receives  ◀────────── SSE: transcode_complete
-transcode_complete             (or transcode_failed)
-```
-
-Each upload is cut into parts of one size, chosen at initiate from the instance's part size
-setting (automatic sizing aims for about 500 parts) and pinned to the version, so a resume
-and a later change to the setting never disagree about where a part's bytes start.
-
-A transfer that stops part-way leaves the multipart upload open and its parts in
-the bucket. `AbortMultipartUpload` is only ever called for an explicit user
-cancel (or by the stale-upload reaper), so the version stays `uploading` and the
-panel offers to resume it. `GET /upload/{version_id}/parts` reports which parts
-storage already holds — matched on size, not ETag, which is not portable — plus
-the key, the upload id and the chunk size that upload was pinned to, and the
-client sends only what is missing. The browser cannot reopen a local file on its
-own, so resuming asks the user to select it again.
+The desktop app prepares HLS locally and uploads it through `/hls-ingest/*`; see
+[`integracion-ingest.md`](integracion-ingest.md). The server does not transcode, and the
+browser does not upload media.
 
 ### Review and Approval
 
@@ -117,49 +82,6 @@ API saves comment ──▶ SSE: new_comment ──▶ Other viewers see it live
     ▼
 Reviewer approves / rejects ──▶ SSE: approval_updated
 ```
-
----
-
-## Historical Media Processing Pipeline (retired)
-
-### Video
-
-1. Raw file uploaded to S3 via presigned multipart upload
-2. Celery worker reads directly from S3 presigned URL (no full download)
-3. `ffprobe` extracts metadata (duration, resolution, FPS)
-4. FFmpeg generates multi-bitrate HLS:
-   - 1080p (CRF 20), 720p (CRF 22), 360p (CRF 26) by default; 2160p (CRF 20) is available
-     through `TRANSCODER_QUALITIES` but not built unless configured
-   - 2-second segments with forced keyframes
-   - The ladder is trimmed against the source resolution, so a small source never gets
-     upscaled renditions. If every rung is above the source, the smallest is kept.
-   - An optional NVENC/VAAPI hardware backend is selected at runtime when available, using
-     `-global_quality` in place of `-crf`, and falls back to software on failure. A source
-     the GPU can't decode (ProRes, 4:2:2, 10-bit H.264) is decoded on the CPU and uploaded,
-     so the scale and encode stay on the GPU. HDR and
-     Dolby Vision sources are tone-mapped to Rec.709, with the CRF adjusted either way.
-5. One thumbnail generated (`-vf thumbnail`, a single representative frame), scaled to square
-   pixels so anamorphic sources aren't squeezed, and fit within 1280x1280 keeping its shape
-6. All outputs uploaded to S3 under `processed/{project_id}/{asset_id}/{version_id}/`
-7. `AssetVersion.processing_status` set to `ready`, `transcode_complete` published
-
-No waveform is produced for video; waveforms are an audio-pipeline output only.
-
-### Audio
-
-1. Raw file (MP3, WAV, FLAC, AAC) uploaded to S3
-2. Worker normalizes audio and converts to MP3
-3. Waveform JSON generated for visualization
-4. Outputs uploaded to S3
-
-### Image
-
-1. Raw file (JPEG, PNG, HEIC, TIFF) uploaded to S3
-2. Worker converts to optimized WebP + generates thumbnail
-
-> The `image_carousel` asset type exists in the enum but is not implemented: no upload path
-> produces it, each version holds exactly one `MediaFile`, and `CarouselItem` rows are never
-> created.
 
 ---
 
@@ -221,9 +143,6 @@ channel `project:{project_id}`, and anything published there reaches the browser
 
 | Event | Payload | When |
 |-------|---------|------|
-| `transcode_progress` | `{asset_id, percent}` | Whole-percent advances during video processing |
-| `transcode_complete` | `{asset_id, version_id}` | Processing finished |
-| `transcode_failed` | `{asset_id, error}` | Processing failed |
 | `new_comment` | `{asset_id, comment_id, author}` | Comment posted, including replies and guest comments |
 | `comment_resolved` | `{comment_id, resolved}` | Comment resolved or unresolved (the endpoint toggles) |
 | `approval_updated` | `{asset_id, user_id, status}` | Approval status changed |
@@ -297,10 +216,10 @@ path has to list the object store to answer "how big is this":
 
 | Column | Holds | Written by |
 |---|---|---|
-| `file_size_bytes` | the uploaded original | `POST /upload/initiate`, reconciled at `/upload/complete` |
-| `derived_size_bytes` | everything the transcode produced for that version | the transcode job |
+| `file_size_bytes` | the uploaded media (for Ingest, the whole HLS package) | `POST /hls-ingest/initiate` |
+| `derived_size_bytes` | everything the retired transcoder produced for that version; `0` for Ingest uploads | the retired transcode job, or Ingest |
 
-`derived_size_bytes` is measured once, when a job finishes, with a single listing of its own
+For a version from the retired transcoder, `derived_size_bytes` was measured once, when the job finished, with a single listing of its own
 output prefix (`processed/{project_id}/{asset_id}/{version_id}`). That prefix covers the HLS
 renditions, the single-file MP4/MP3/WebP, the poster thumbnail and the audio waveform, which is
 why it is measured as a prefix rather than key by key.
@@ -315,9 +234,8 @@ list it again.
 **Nothing runs the backfill on its own.** There is no beat entry and no button in this change:
 a measurement raises the figure the cap is enforced against, so it happens when an administrator
 asks for it (`POST /admin/storage/backfill`, or the command in the upgrade notes), not on a timer
-behind their back. New uploads need none of it, because the transcode measures its own output.
-A transcode whose bookkeeping listing failed therefore stays unmeasured until a backfill is run;
-`unmeasured_files` is how that shows.
+behind their back. New uploads need none of it, because Ingest records their size when they start.
+`unmeasured_files` shows how many older rows are still unmeasured.
 
 The backfill selects exactly the rows the figures count (`committed_media` with the NULL filter
 on it), the trash included, so after a complete run `unmeasured_files` really is zero and a
@@ -360,7 +278,7 @@ byte totals in the summary are always instance-wide, so a truncated list says so
 looking complete.
 
 **The storage cap is enforced against that same figure** (`instance_storage_used_bytes`, which
-is `instance_storage_totals()["used_bytes"]`, read by `storage_cap_error`). Derived bytes are in
+is `instance_storage_totals()["used_bytes"]`). While a cap is set, Ingest refuses new uploads, because signed PUTs cannot enforce it. Derived bytes are in
 it because the bucket holds them: a cap that ignored the renditions would be a cap on a fraction
 of the storage it is set against, and a header that counted them while the cap did not reported
 "0 B free" over an upload that still went through. The price is that an instance which has only
@@ -370,15 +288,10 @@ just measured its renditions reads fuller than it did the day before on an uncha
 to re-check the cap once the backfill has finished.
 
 **Not counted anywhere**, because no row records their size: project posters, instance branding
-logos, user avatars, the `watermarked/` renders `apply_watermark` writes, and any object in the
+logos, user avatars, `watermarked/` renders from the retired watermark task, and any object in the
 bucket that no live row points at (the orphan sweep's job). Comment attachments are the one
 exception that does record a size (`comment_attachments.file_size_bytes`) and is
 still left out on purpose: this figure is media, and pulling a second table into it would make
 the one definition two. Objects whose rows are in the trash **are** counted, as above; what is
 missing is only what no row owns. The figure is therefore the media the database knows the size
 of, not the bucket's total, and should not be read as one.
-
-**The cap is soft by exactly one transcode.** `storage_cap_error` is given the incoming original
-only (`services/storage.py`), because the renditions that upload will produce do not exist yet.
-An instance can therefore finish an upload a little over its cap, after which the next upload is
-refused.
