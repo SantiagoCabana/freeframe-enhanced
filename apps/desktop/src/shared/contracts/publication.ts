@@ -39,4 +39,6 @@ export interface PublicationJobSnapshot extends PublicationJobInput {
    * retoma esa misma version para no reenviar lo que ya llego.
    */
   versionId?: string | null;
+  /** Se perdio la conexion a mitad de la subida y se esta reintentando. */
+  reconnecting?: boolean;
 }

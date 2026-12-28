@@ -25,6 +25,7 @@ from ..models.folder import Folder
 from ..models.project import Project, ProjectMember, ProjectRole
 from ..models.user import User
 from ..schemas.desktop_job import DesktopJobBatch, DesktopJobResponse
+from ..services.event_service import publish_desktop_jobs_changed
 from ..services.permissions import require_project_role
 
 router = APIRouter(tags=["desktop-jobs"])
@@ -144,11 +145,18 @@ def report_jobs(
         job.updated_at = now
         kept.add(report.client_job_id)
 
+    removed = False
     for client_job_id, job in existing.items():
         if client_job_id not in kept:
             db.delete(job)
+            removed = True
 
     db.commit()
+    # Open uploads panels refetch on this instead of waiting for their poll, so
+    # a cancel or a failure shows up in a second. A quiet heartbeat (nothing
+    # reported, nothing removed) has nothing to announce.
+    if body.jobs or removed:
+        publish_desktop_jobs_changed()
     rows = [existing[client_job_id] for client_job_id in kept]
     for job in rows:
         db.refresh(job)

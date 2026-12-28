@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -83,6 +84,14 @@ def test_postgres_upload_lifecycle(live_db, seed, monkeypatch):
     monkeypatch.setattr(ingest, "_validate_hls", lambda prefix: None)
     assert ingest.complete(CompleteIngest(version_id=version.id), live_db, owner)["status"] == "ready"
     assert media.s3_key_processed == result["s3_prefix"]
+    # The desktop repeats /complete when a network drop eats the response:
+    # the answer is the same and nothing is validated or rewritten again.
+    monkeypatch.setattr(ingest, "_validate_hls", lambda prefix: pytest.fail("revalidated"))
+    again = ingest.complete(CompleteIngest(version_id=version.id), live_db, owner)
+    assert again["status"] == "ready" and str(again["version_id"]) == str(version.id)
+    # Long after completing, the version belongs to the library: abort refuses.
+    version.ready_at = version.ready_at - ingest.DISCARD_FRESH_WINDOW - timedelta(seconds=1)
+    live_db.flush()
     with pytest.raises(HTTPException) as exc:
         ingest.abort(VersionRequest(version_id=version.id), live_db, owner)
     assert exc.value.status_code == 409

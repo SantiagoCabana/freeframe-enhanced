@@ -46,6 +46,10 @@ const TERMINAL = new Set(['done', 'failed', 'cancelled']);
 
 let timer: NodeJS.Timeout | null = null;
 let sending = false;
+// Un cambio que llega mientras otro informe va en camino no se descarta: se
+// recuerda y se manda al terminar. Antes esperaba al siguiente latido (15 s) y
+// la web veia "cancelado" o "fallo" con ese retraso.
+let pending = false;
 let listJobs: (() => PublicationJobSnapshot[]) | null = null;
 let lastPayload = '';
 
@@ -93,7 +97,12 @@ function hasWork(jobs: PublicationJobSnapshot[]): boolean {
 }
 
 async function beat(): Promise<void> {
-  if (sending || !listJobs) return;
+  if (!listJobs) return;
+  if (sending) {
+    pending = true;
+    return;
+  }
+  pending = false;
   // Sin sesion no hay a quien informar, y pedirla provocaria un 401 inutil.
   if (!freeframeService.hasSession()) return;
 
@@ -118,6 +127,7 @@ async function beat(): Promise<void> {
   } finally {
     sending = false;
   }
+  if (pending) void beat();
 }
 
 /**
@@ -147,6 +157,7 @@ function stop(): void {
   }
   listJobs = null;
   lastPayload = '';
+  pending = false;
 }
 
 module.exports = { start, stop, nudge, buildReport, hasWork, BEAT_MS, PHASES };

@@ -133,6 +133,25 @@ describe('desktop app work in the Uploads panel', () => {
     expect(within(r).getByText('No space left on device')).toBeInTheDocument()
   })
 
+  it('a cancelled job is listed on Failed as Cancelled, without the red mark', () => {
+    desktop.jobs = [job({ phase: 'cancelled', percent: null })]
+    openPanel()
+
+    expect(screen.queryByTestId('failed-alert')).toBeNull()
+    expect(tab('Failed')).toHaveTextContent(/1$/)
+
+    fireEvent.click(tab('Failed'))
+    const [r] = appRows()
+    expect(within(r).getByText('Cancelled')).toBeInTheDocument()
+  })
+
+  it('a cancelled job next to a failed one: the mark counts the failure only', () => {
+    desktop.jobs = [job({ phase: 'cancelled' }), job({ id: 'job-2', phase: 'failed', error: 'x' })]
+    openPanel()
+    expect(screen.getByTestId('failed-alert')).toBeInTheDocument()
+    expect(tab('Failed')).toHaveTextContent(/2$/)
+  })
+
   it('a failed browser upload also lights the red mark', () => {
     useUploadStore.setState({ files: [row({ id: 'x', status: 'failed', error: 'No' })] })
     openPanel()

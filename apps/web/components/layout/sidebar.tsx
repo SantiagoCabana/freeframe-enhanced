@@ -31,6 +31,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useAfterClose } from '@/components/shared/item-menu'
 import { DesktopAppDownload } from './desktop-app-download'
 import { useDesktopJobs, isDesktopJobActive, isDesktopJobMoving } from '@/hooks/use-desktop-jobs'
+import { useDesktopJobsLive } from '@/hooks/use-desktop-jobs-live'
 import type { InstanceSettings } from '@/types'
 
 interface NavItem {
@@ -60,7 +61,10 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const browserUploads = useUploadStore((s) => visibleFiles(s).filter(isOnItsWay).length)
   // The desktop app's jobs count too: a video converting on someone's machine
   // is an upload on its way, even with the panel closed.
-  const { jobs: desktopJobs } = useDesktopJobs(Boolean(user))
+  const { jobs: desktopJobs, mutateDesktopJobs } = useDesktopJobs(Boolean(user))
+  // The sidebar is mounted once per signed-in page, so it holds the one live
+  // connection; the panel shares the same SWR key and refreshes with it.
+  useDesktopJobsLive(Boolean(user), () => { void mutateDesktopJobs() })
   const appUploads = desktopJobs.filter(isDesktopJobActive).length
   const activeUploads = browserUploads + appUploads
   const uploadsMoving = browserUploads > 0 || desktopJobs.some(isDesktopJobMoving)

@@ -93,6 +93,19 @@ interface UploadParams {
    * nueva y los segmentos del intento anterior quedarian inalcanzables.
    */
   onVersionOpen?: (versionId: string) => void;
+  /**
+   * Avisa cuando se pierde la conexion y cuando vuelve. La subida no falla por
+   * un corte de red: espera y continua donde iba.
+   */
+  onConnection?: (state: 'offline' | 'online', detail?: string) => void;
+  /**
+   * Descarta en el servidor la version de una subida cancelada. Quien sube
+   * pasa una que recuerda el pendiente si no hay red; por defecto se llama a
+   * la API una vez.
+   */
+  discard?: (versionId: string) => Promise<unknown>;
+  /** Esperas entre reintentos sin conexion; los tests las acortan. */
+  reconnectDelays?: number[];
 }
 
 interface UploadResult {
@@ -143,6 +156,20 @@ const RETRY_MAX_MS = 10_000;
  * fallo. 401 tampoco: la credencial no se arregla sola.
  */
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 507, 509]);
+
+/**
+ * Esperas entre intentos cuando se cae la conexion: crecen hasta 30 segundos
+ * y desde ahi se repiten sin limite. Un corte de red no es motivo para perder
+ * una subida de horas: cuando vuelve la conexion, la subida sigue sola.
+ */
+const RECONNECT_DELAYS_MS = [2000, 5000, 10000, 20000, 30000];
+
+/**
+ * Tope de un PUT. Un segmento pesa cerca de un megabyte: si en dos minutos no
+ * llego, la conexion esta muerta, y sin este tope la peticion quedaba colgada
+ * varios minutos antes de enterarse.
+ */
+const PUT_TIMEOUT_MS = 120_000;
 
 // Un segmento pesa cerca de un megabyte; este techo deja margen de sobra y
 // corta cualquier archivo anomalo antes de intentar subirlo.
@@ -197,10 +224,6 @@ function orderForUpload(files: UploadFile[]): UploadFile[] {
   return [...rest, ...master];
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 /**
  * Punto de control antes de cada PUT.
  *
@@ -227,15 +250,129 @@ class UploadHttpError extends Error {
 }
 
 /**
- * Decide si un fallo merece otro intento.
- *
- * Un fallo de red (sin respuesta: `fetch` lanza `TypeError`) siempre se
- * reintenta; de eso se trata reintentar. Una respuesta del servidor solo si su
- * codigo esta en la lista de transitorios.
+ * El fallo vino de no tener respuesta: red caida, DNS, o una peticion que no
+ * termino a tiempo. Solo se reconoce lo que es claramente de red; un archivo
+ * que no se puede leer o un error de programa no deben esperar para siempre.
  */
-function isRetryable(error: unknown): boolean {
-  if (error instanceof UploadHttpError) return RETRYABLE_STATUS.has(error.status);
-  return true;
+function isConnectionLoss(error: unknown): boolean {
+  if (error instanceof UploadHttpError) return false;
+  if (error && typeof error === 'object' && 'offline' in error) {
+    return Boolean((error as { offline?: boolean }).offline);
+  }
+  if (error instanceof TypeError) return true; // `fetch failed` de undici
+  return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
+}
+
+/** El servidor respondio, pero con un fallo pasajero que vale reintentar. */
+function isTransient(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('status' in error)) return false;
+  return RETRYABLE_STATUS.has(Number((error as { status: unknown }).status));
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Espera que se corta en cuanto el usuario cancela o pausa: con la red caida
+ * la espera puede durar 30 segundos y nadie deberia esperar eso para detener
+ * una subida.
+ */
+function rest(ms: number, control: UploadControl): Promise<void> {
+  return new Promise((resolve) => {
+    const signal = control.signal;
+    let watch: ReturnType<typeof setInterval> | null = null;
+    const done = (): void => {
+      clearTimeout(timer);
+      if (watch) clearInterval(watch);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    watch = setInterval(() => {
+      if (control.cancelled || control.paused) done();
+    }, 250);
+    signal?.addEventListener('abort', done, { once: true });
+    if (signal?.aborted) done();
+  });
+}
+
+/**
+ * Estado de la conexion compartido por todos los trabajadores de una subida.
+ * Seis PUT en paralelo descubren el mismo corte a la vez; el aviso "se perdio
+ * la conexion" tiene que salir una sola vez, y "volvio" tambien.
+ */
+interface ConnectionWatch {
+  lost: (detail: string) => void;
+  ok: () => void;
+}
+
+function createConnectionWatch(onConnection: UploadParams['onConnection']): ConnectionWatch {
+  let offline = false;
+  return {
+    lost(detail) {
+      if (offline) return;
+      offline = true;
+      onConnection?.('offline', detail);
+    },
+    ok() {
+      if (!offline) return;
+      offline = false;
+      onConnection?.('online');
+    }
+  };
+}
+
+interface RetryContext {
+  control: UploadControl;
+  watch: ConnectionWatch;
+  delays: number[];
+}
+
+/**
+ * Ejecuta un paso de la subida insistiendo lo necesario.
+ *
+ * - Sin conexion: espera y vuelve a intentar SIN limite. La subida queda en
+ *   "reconectando" y sigue sola cuando vuelve la red; perder horas de subida
+ *   por un corte de wifi no tiene sentido.
+ * - Fallo pasajero del servidor (5xx, 429): unos pocos intentos con espera
+ *   creciente, porque si persiste hay un problema real que mostrar.
+ * - Cualquier otro error (403, 404, 409, archivo ilegible) sale de inmediato.
+ *
+ * Cancelar o pausar cortan en el acto, incluso a mitad de una espera.
+ */
+async function withReconnect<T>(task: () => Promise<T>, ctx: RetryContext): Promise<T> {
+  let outages = 0;
+  let transient = 0;
+
+  for (let attempt = 0; ; attempt += 1) {
+    // El primer intento lo decide quien llama (reservar el asset debe ocurrir
+    // aunque la subida ya este pausada); tras una espera se respeta la pausa.
+    if (attempt > 0) checkpoint(ctx.control);
+    try {
+      const value = await task();
+      ctx.watch.ok();
+      return value;
+    } catch (error) {
+      if (ctx.control.cancelled) throw new Error('cancelled');
+      if (ctx.control.paused) throw new Error('paused');
+
+      if (isConnectionLoss(error)) {
+        ctx.watch.lost(errorText(error));
+        transient = 0;
+        const delay = ctx.delays[Math.min(outages, ctx.delays.length - 1)] ?? 30_000;
+        outages += 1;
+        await rest(delay, ctx.control);
+        continue;
+      }
+
+      // Un 403 o un 404 no se arreglan insistiendo: cortar ya deja el error
+      // real a la vista en vez de enterrarlo bajo medio minuto de esperas.
+      if (!isTransient(error) || transient >= MAX_ATTEMPTS - 1) throw error;
+      transient += 1;
+      await rest(backoffDelay(transient), ctx.control);
+    }
+  }
 }
 
 /** Espera con retroceso exponencial y jitter, acotada por `RETRY_MAX_MS`. */
@@ -265,11 +402,14 @@ async function putFile(target: UploadTarget, file: UploadFile, signal?: AbortSig
   // reproductor los bajaria de nuevo en cada reproduccion.
   if (target.cacheControl) headers['Cache-Control'] = target.cacheControl;
 
+  // Con la red caida a mitad de un PUT, la peticion puede quedar colgada
+  // minutos: el tope propio la corta para reintentar cuanto antes.
+  const timeout = AbortSignal.timeout(PUT_TIMEOUT_MS);
   const response = await fetch(target.url, {
     method: 'PUT',
     headers,
     body,
-    ...(signal ? { signal } : {})
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout
   });
 
   if (!response.ok) {
@@ -282,31 +422,35 @@ async function putFile(target: UploadTarget, file: UploadFile, signal?: AbortSig
 }
 
 /**
- * Sube con reintentos. Una cancelacion o una pausa cortan de inmediato, sin
- * reintentar: reintentar algo que el usuario acaba de detener solo retrasa el
+ * Las URLs firmadas vencen a las 6 horas. Despues de un corte largo, un 403
+ * casi seguro es una firma vencida y no un permiso negado: se firma ese
+ * archivo de nuevo una vez antes de dar el error por real.
+ */
+const RESIGN_AFTER_MS = 30 * 60 * 1000;
+
+/**
+ * Sube un archivo con reintentos. Una cancelacion o una pausa cortan de
+ * inmediato: reintentar algo que el usuario acaba de detener solo retrasa el
  * momento en que la cola recupera el control.
  */
-async function putWithRetry(target: UploadTarget, file: UploadFile, control: UploadControl): Promise<void> {
-  let lastError: unknown = null;
-
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-    checkpoint(control);
-
-    try {
-      await putFile(target, file, control.signal);
-      return;
-    } catch (error) {
-      if (control.cancelled) throw new Error('cancelled');
-      if (control.paused) throw new Error('paused');
-      lastError = error;
-      // Un 403 o un 404 no se arreglan insistiendo: cortar ya deja el error
-      // real a la vista en vez de enterrarlo bajo medio minuto de esperas.
-      if (!isRetryable(error)) break;
-      if (attempt < MAX_ATTEMPTS) await sleep(backoffDelay(attempt));
-    }
+async function putWithRetry(
+  target: UploadTarget,
+  file: UploadFile,
+  ctx: RetryContext,
+  resign?: () => Promise<UploadTarget | null>,
+  signedAt = Date.now()
+): Promise<void> {
+  checkpoint(ctx.control);
+  try {
+    await withReconnect(() => putFile(target, file, ctx.control.signal), ctx);
+  } catch (error) {
+    const expired = error instanceof UploadHttpError && error.status === 403
+      && resign && Date.now() - signedAt > RESIGN_AFTER_MS;
+    if (!expired) throw error;
+    const fresh = await resign();
+    if (!fresh) throw error;
+    await withReconnect(() => putFile(fresh, file, ctx.control.signal), ctx);
   }
-
-  throw lastError instanceof Error ? lastError : new Error(`No se pudo subir ${file.path}`);
 }
 
 /**
@@ -358,12 +502,16 @@ async function runPool<T>(items: T[], worker: (item: T) => Promise<void>, limit:
  */
 async function loadResumable(
   versionId: string,
-  files: UploadFile[]
+  files: UploadFile[],
+  ctx: RetryContext
 ): Promise<{ ingest: IngestHandle; alreadyUploaded: Set<string> } | null> {
   let remote: { versionId: string; assetId: string; s3Prefix: string; files: Array<{ path: string; sizeBytes: number }> };
   try {
-    remote = await api.listUploadedFiles(versionId);
+    // Sin red no se sabe si la version sigue viva: se espera a saberlo en vez
+    // de abrir otra y dejar huerfanos los segmentos que ya subieron.
+    remote = await withReconnect(() => api.listUploadedFiles(versionId), ctx);
   } catch (error) {
+    if (ctx.control.cancelled || ctx.control.paused) throw error;
     const detail = error instanceof Error ? error.message : String(error);
     console.error('[freeframe] no se pudo reanudar la version:', detail);
     return null;
@@ -408,8 +556,13 @@ async function uploadHlsFolder({
   onProgress = () => {},
   control = { cancelled: false },
   onReserved = () => {},
-  onVersionOpen = () => {}
+  onVersionOpen = () => {},
+  onConnection,
+  discard,
+  reconnectDelays = RECONNECT_DELAYS_MS
 }: UploadParams): Promise<UploadResult> {
+  const ctx: RetryContext = { control, watch: createConnectionWatch(onConnection), delays: reconnectDelays };
+
   if (!fs.existsSync(path.join(outputDir, MASTER_NAME))) {
     throw new Error('La carpeta no tiene master.m3u8. Vuelve a convertir el video.');
   }
@@ -426,7 +579,7 @@ async function uploadHlsFolder({
   // Reanudar es siempre un intento: si el servidor no reconoce la version, ya
   // la cerro, o pertenece a otra sesion, se empieza una version nueva en vez de
   // fallar. Un reintento que no puede continuar debe poder empezar de cero.
-  const resumed = resumeVersionId ? await loadResumable(resumeVersionId, files) : null;
+  const resumed = resumeVersionId ? await loadResumable(resumeVersionId, files, ctx) : null;
 
   const ingestPayload = {
     project_id: projectId,
@@ -446,11 +599,11 @@ async function uploadHlsFolder({
       playlist_path: `${r.name}/playlist.m3u8`
     }))
   };
-  const ingest = resumed
+  const ingest: IngestHandle = resumed
     ? resumed.ingest
-    : assetId
-      ? await api.initiateVersion(assetId, ingestPayload)
-      : await api.initiateIngest(ingestPayload);
+    : await withReconnect(() => (assetId
+      ? api.initiateVersion(assetId, ingestPayload)
+      : api.initiateIngest(ingestPayload)), ctx);
 
   // El asset ya esta reservado en el servidor. Se avisa antes de subir nada
   // para que, si esto se interrumpe, el reintento continue sobre este mismo
@@ -489,19 +642,23 @@ async function uploadHlsFolder({
 
       // Se firma justo antes de subir el lote: las URLs caducan y firmarlas
       // todas al principio dejaria las ultimas vencidas en un video largo.
-      const { targets }: { targets: UploadTarget[] } = await api.presignBatch(
-        ingest.versionId,
-        chunk.map((f) => ({ path: f.path, size_bytes: f.sizeBytes }))
-      );
-
-      const byPath = new Map<string, UploadTarget>(targets.map((target) => [target.path, target]));
+      const sign = async (batch: UploadFile[]): Promise<UploadTarget[]> => {
+        const { targets }: { targets: UploadTarget[] } = await withReconnect(() => api.presignBatch(
+          ingest.versionId,
+          batch.map((f) => ({ path: f.path, size_bytes: f.sizeBytes }))
+        ), ctx);
+        return targets;
+      };
+      const signedAt = Date.now();
+      const byPath = new Map<string, UploadTarget>((await sign(chunk)).map((target) => [target.path, target]));
 
       const uploadOne = async (file: UploadFile): Promise<void> => {
         checkpoint(control);
         const target = byPath.get(file.path);
         if (!target) throw new Error(`El servidor no firmo ${file.path}`);
 
-        await putWithRetry(target, file, control);
+        const resign = async (): Promise<UploadTarget | null> => (await sign([file]))[0] ?? null;
+        await putWithRetry(target, file, ctx, resign, signedAt);
 
         uploadedFiles += 1;
         uploadedBytes += file.sizeBytes;
@@ -522,7 +679,10 @@ async function uploadHlsFolder({
     // Se informa el total real de la carpeta, no solo lo transferido en este
     // intento: el servidor lo guarda como el peso del video.
 
-    const done = await api.completeIngest(ingest.versionId, totalBytes);
+    // Si la respuesta se pierde por un corte, repetir es seguro: el servidor
+    // responde igual a una version que ya cerro.
+    const done: { assetId: string; versionId: string; status: string; isPrivate?: boolean | null } =
+      await withReconnect(() => api.completeIngest(ingest.versionId, totalBytes), ctx);
 
     onProgress({ phase: 'done', totalFiles: files.length, totalBytes, uploadedFiles, uploadedBytes, percent: 100 });
 
@@ -550,7 +710,7 @@ async function uploadHlsFolder({
     const cancelled = control.cancelled || message === 'cancelled';
 
     if (cancelled) {
-      await api.abortIngest(ingest.versionId);
+      await (discard ?? api.abortIngest)(ingest.versionId);
     }
     throw error;
   }
@@ -562,6 +722,8 @@ module.exports = {
   MAX_ATTEMPTS,
   MAX_FILE_BYTES,
   MASTER_NAME,
+  RECONNECT_DELAYS_MS,
+  isConnectionLoss,
   collectFiles,
   orderForUpload,
   runPool,

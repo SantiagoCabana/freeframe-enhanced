@@ -24,6 +24,7 @@ export interface PublicationJob {
   etaSec?: number | null;
   pausedFrom?: 'queued' | 'uploading';
   upload?: UploadResult | null;
+  reconnecting?: boolean;
 }
 
 export interface PublicationResult {
@@ -62,6 +63,7 @@ function fromSnapshot(item: PublicationJobSnapshot): PublicationJob {
   if (item.error) job.error = item.error;
   if (item.pausedFrom) job.pausedFrom = item.pausedFrom;
   if (item.upload) job.upload = item.upload;
+  if (item.reconnecting) job.reconnecting = true;
   return job;
 }
 

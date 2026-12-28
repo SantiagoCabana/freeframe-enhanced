@@ -242,6 +242,34 @@ def test_cancelling_a_new_version_keeps_the_video(live_db, seed, bucket, monkeyp
     assert not gone(live_db, AssetVersion, v1.id)
 
 
+def test_a_cancel_that_loses_the_race_with_complete_still_wins(live_db, seed, bucket, monkeypatch):
+    """The app pressed cancel while /complete was already on its way: the
+    version that finished a moment ago is thrown away with its link."""
+    from apps.api.models.share import ShareLink
+    from apps.api.schemas.hls_ingest import CompleteIngest
+
+    seed.limit(0)
+    owner = seed.user()
+    project = seed.project(owner)
+    started = start_upload(live_db, project, owner, monkeypatch)
+    asset_id, version_id = started["asset_id"], started["version_id"]
+    prefix = build_prefix(project.id, asset_id, version_id)
+    monkeypatch.setattr(ingest, "_objects", lambda p: [
+        {"path": "master.m3u8", "size_bytes": 4}, {"path": "0.ts", "size_bytes": 6}])
+    monkeypatch.setattr(ingest, "_validate_hls", lambda p: None)
+    assert ingest.complete(CompleteIngest(version_id=version_id), live_db, owner)["status"] == "ready"
+    link = ShareLink(asset_id=asset_id, token=uuid.uuid4().hex, created_by=owner.id, title="clip")
+    live_db.add(link)
+    live_db.flush()
+
+    assert ingest.abort(VersionRequest(version_id=version_id), live_db, owner).status_code == 204
+
+    assert bucket["prefixes"] and all(p.startswith(prefix) for p in bucket["prefixes"]), bucket["prefixes"]
+    assert gone(live_db, AssetVersion, version_id)
+    assert gone(live_db, Asset, asset_id)
+    assert gone(live_db, ShareLink, link.id), "el enlace del vídeo cancelado no queda vivo"
+
+
 def test_only_the_uploader_can_cancel(live_db, seed, bucket, monkeypatch):
     seed.limit(0)
     owner = seed.user()

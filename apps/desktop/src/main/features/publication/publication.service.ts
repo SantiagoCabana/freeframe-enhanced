@@ -26,7 +26,27 @@ let unsubscribeConversions: (() => void) | null = null;
 let processing: Promise<void> | null = null;
 let shutdownPromise: Promise<void> | null = null;
 
-function snapshots(): PublicationJobSnapshot[] { return repo.list(); }
+/**
+ * Trabajos cuya subida espera a que vuelva la red. Vive en memoria a
+ * proposito: al reabrir la app la subida empieza otra vez a intentar, asi que
+ * guardarlo solo mostraria un "reconectando" viejo.
+ */
+const reconnecting = new Set<string>();
+
+function snapshots(): PublicationJobSnapshot[] {
+  const jobs = repo.list() as PublicationJobSnapshot[];
+  if (reconnecting.size === 0) return jobs;
+  return jobs.map((job) => (reconnecting.has(job.id) && job.phase === 'uploading'
+    ? { ...job, reconnecting: true }
+    : job));
+}
+
+function setReconnecting(id: string, offline: boolean): void {
+  if (offline === reconnecting.has(id)) return;
+  if (offline) reconnecting.add(id);
+  else reconnecting.delete(id);
+  broadcast(true);
+}
 
 function broadcast(force = false): void {
   if (stopped) return;
@@ -172,8 +192,16 @@ async function processQueue(): Promise<void> {
           // forma parte de la ruta remota, asi que abrir otra dejaria
           // inalcanzable todo lo que ya se habia subido.
           update(job.id, { versionId: version }, true);
-        });
-        if ((repo.get(job.id) as PublicationJobSnapshot | null)?.phase === 'cancelled') continue;
+        }, (online: boolean) => setReconnecting(job.id, !online));
+        reconnecting.delete(job.id);
+        if ((repo.get(job.id) as PublicationJobSnapshot | null)?.phase === 'cancelled') {
+          // Se cancelo mientras el servidor cerraba la version: la subida
+          // termino igual, pero el usuario dijo que no la queria. Se descarta
+          // (el servidor acepta borrar una version recien cerrada) para que no
+          // quede publicada ni con enlace.
+          void freeframeService.discardVersion(uploaded.versionId);
+          continue;
+        }
         // La version ya se cerro al completarse: conservarla haria que un
         // reintento intentara reanudar algo terminado.
         update(job.id, { phase: 'done', percent: 100, etaSec: null, upload: uploaded, versionId: null }, true);
@@ -182,6 +210,7 @@ async function processQueue(): Promise<void> {
           totalBytes: uploaded.totalBytes
         });
       } catch (caught) {
+        reconnecting.delete(job.id);
         const latest = repo.get(job.id) as PublicationJobSnapshot | null;
         if (latest?.phase === 'cancelled') continue;
         const error = caught instanceof Error ? caught.message : String(caught);
@@ -323,6 +352,8 @@ function start(): void {
   shutdownPromise = null;
   if (!unsubscribeConversions) unsubscribeConversions = conversionJobs.subscribe(onConversions);
   jobHeartbeat.start(snapshots);
+  // Descartes que quedaron pendientes por falta de red en la sesion anterior.
+  void freeframeService.retryPendingDiscards();
   startQueue();
 }
 

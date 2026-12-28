@@ -122,12 +122,19 @@ const REQUEST_TIMEOUT_MS = 30000;
 class ApiError extends Error {
   status: number;
   body: unknown;
+  /**
+   * La peticion no llego a tener respuesta (sin red o sin tiempo). Se separa
+   * del resto de los status 0 (sin sesion, URL invalida) porque solo este caso
+   * se arregla esperando a que vuelva la conexion.
+   */
+  offline: boolean;
 
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number, body: unknown, offline = false) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.body = body;
+    this.offline = offline;
   }
 }
 
@@ -190,11 +197,11 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutM
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
-      throw new ApiError('La peticion tardo demasiado. Revisa tu conexion.', 0, null);
+      throw new ApiError('La peticion tardo demasiado. Revisa tu conexion.', 0, null, true);
     }
     // Un fallo de red llega como TypeError con mensaje generico.
     const message = error instanceof Error ? error.message : String(error);
-    throw new ApiError(`No se pudo conectar con el servidor: ${message}`, 0, null);
+    throw new ApiError(`No se pudo conectar con el servidor: ${message}`, 0, null, true);
   } finally {
     clearTimeout(timer);
   }
@@ -738,16 +745,31 @@ async function purgeFolder(folderId: string) {
  * sus filas. Nunca lanza: si falla, la cancelacion local sigue adelante.
  */
 async function abortIngest(versionId: string): Promise<boolean> {
+  return (await discardIngest(versionId)) === 'discarded';
+}
+
+/**
+ * Igual que `abortIngest`, pero dice si vale la pena volver a intentarlo.
+ *
+ * - `discarded`: el servidor borro la version.
+ * - `gone`: ya no hay nada que borrar (no existe, ya se publico hace rato o no
+ *   es de este usuario). Insistir no cambiaria la respuesta.
+ * - `retry`: no hubo respuesta util (sin red, servidor caido, sesion vencida).
+ *   La version sigue ocupando espacio y hay que pedirlo de nuevo mas tarde.
+ */
+async function discardIngest(versionId: string): Promise<'discarded' | 'gone' | 'retry'> {
   try {
     await authed('/hls-ingest/abort', {
       method: 'POST',
       body: { version_id: versionId },
       target: 'ingest'
     });
-    return true;
+    return 'discarded';
   } catch (error) {
+    const status = error instanceof ApiError ? error.status : 0;
     console.error('[freeframe] abort fallido:', error instanceof Error ? error.message : String(error));
-    return false;
+    if (status === 403 || status === 404 || status === 409 || status === 422) return 'gone';
+    return 'retry';
   }
 }
 
@@ -858,6 +880,7 @@ module.exports = {
   thumbnailHistory,
   activateThumbnail,
   abortIngest,
+  discardIngest,
   checkIngestEndpoint,
   ingestHealth
 };

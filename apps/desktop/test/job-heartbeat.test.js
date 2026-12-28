@@ -151,6 +151,26 @@ function job(overrides) {
   check('sin sesion no se llama a la API: no hay a quien informar', sent.length === offline);
   loggedIn = true;
 
+  // Un cambio que llega mientras otro informe viaja no se pierde: se manda en
+  // cuanto termina el envío en curso, sin esperar al siguiente ciclo.
+  let releaseSlow;
+  const slowSent = sent.length;
+  freeframeDouble.reportJobs = async (jobs) => {
+    await new Promise((resolve) => { releaseSlow = resolve; });
+    sent.push(jobs);
+    return jobs;
+  };
+  queue = [job({ phase: 'uploading', percent: 10 })];
+  heartbeat.nudge();
+  await new Promise((resolve) => setImmediate(resolve));
+  queue = [job({ phase: 'cancelled' })];
+  heartbeat.nudge();
+  freeframeDouble.reportJobs = async (jobs) => { sent.push(jobs); return jobs; };
+  releaseSlow();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  check('un cambio durante un envío se manda al terminar',
+    sent.length === slowSent + 2 && sent.at(-1)[0].phase === 'cancelled');
+
   heartbeat.stop();
   const stoppedAt = sent.length;
   heartbeat.nudge();

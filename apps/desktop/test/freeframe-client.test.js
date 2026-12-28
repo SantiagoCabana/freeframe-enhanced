@@ -504,6 +504,53 @@ async function run() {
     await assert.rejects(cancelledUpload, /cancelled/,
       'cancelar aborta el PUT en curso sin esperar a que termine');
     assert.strictEqual(inFlightSignal.aborted, true, 'la transferencia activa recibe AbortSignal');
+
+    // --- Un corte de red no hace fallar la subida: espera y sigue ---
+    const connection = [];
+    let dropped = 0;
+    let completes = 0;
+    fakeApi.completeIngest = async () => {
+      completes += 1;
+      // La primera respuesta de /complete se pierde por el corte.
+      if (completes === 1) throw new TypeError('fetch failed');
+      return { assetId: 'asset', versionId: 'version', status: 'ready' };
+    };
+    global.fetch = async (url) => {
+      if (String(url).endsWith('/720p/seg_000.ts') && dropped < 3) {
+        dropped += 1;
+        throw new TypeError('fetch failed');
+      }
+      return response(200, null);
+    };
+    const survived = await uploader.uploadHlsFolder({
+      outputDir: tempDir,
+      metadata: { title: 'Sin red', renditions: [{ name: '720p', width: 1280, height: 720 }] },
+      projectId: 'project',
+      reconnectDelays: [5],
+      onConnection: (state) => connection.push(state)
+    });
+    assert.strictEqual(survived.status, 'ready', 'tras recuperar la red la subida termina sin error');
+    assert.strictEqual(dropped, 3, 'el segmento se reintentó hasta que volvió la conexión');
+    assert.strictEqual(completes, 2, 'cerrar la versión también se reintenta tras un corte');
+    assert.deepStrictEqual(connection, ['offline', 'online', 'offline', 'online'],
+      'cada corte se avisa una sola vez, junto con su recuperación');
+
+    // Cancelar durante la espera de reconexión corta en el acto y descarta.
+    let discarded = null;
+    global.fetch = async () => { throw new TypeError('fetch failed'); };
+    const waitingControl = { cancelled: false };
+    const waiting = uploader.uploadHlsFolder({
+      outputDir: tempDir,
+      metadata: { title: 'Cancelada sin red', renditions: [{ name: '720p', width: 1280, height: 720 }] },
+      projectId: 'project',
+      control: waitingControl,
+      reconnectDelays: [60_000],
+      discard: async (versionId) => { discarded = versionId; }
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    waitingControl.cancelled = true;
+    await assert.rejects(waiting, /cancelled/, 'cancelar no espera a que vuelva la red');
+    assert.strictEqual(discarded, 'version', 'lo cancelado se descarta con el descarte persistente');
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

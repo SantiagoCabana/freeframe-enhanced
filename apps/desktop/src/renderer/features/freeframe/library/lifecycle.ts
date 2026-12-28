@@ -63,6 +63,7 @@ export async function load({ force = false }: { force?: boolean } = {}): Promise
     refreshBtn.setAttribute('aria-label', 'Actualizar');
     const staleAssetMenu = document.querySelector('#remote-asset-menu');
     if (staleAssetMenu) staleAssetMenu.remove();
+    document.querySelector('#remote-version-menu')?.remove();
 
     // El arbol necesita la lista de proyectos aunque estemos dentro de uno.
     if (!projects.length && view !== 'root') {

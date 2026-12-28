@@ -3,7 +3,7 @@ import posixpath
 import uuid
 import math
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -26,6 +26,10 @@ from ..tasks import cleanup_tasks
 
 router = APIRouter(prefix="/hls-ingest", tags=["hls-ingest"])
 EXPIRES = 6 * 3600
+# A cancel can race the last request of an upload: the app asked to stop while
+# /complete was already on its way. For a short while after completing, the
+# uploader may still throw the version away, as if the cancel had won.
+DISCARD_FRESH_WINDOW = timedelta(minutes=15)
 
 
 def _enabled(db):
@@ -92,7 +96,16 @@ def initiate_version(asset_id: uuid.UUID, body: InitiateIngest, db: Session = De
     return _create(db, asset, body, user, number)
 
 
-def _pending(db, version_id, user):
+def _just_completed(version) -> bool:
+    ready_at = version.ready_at
+    if version.processing_status != ProcessingStatus.ready or ready_at is None:
+        return False
+    if ready_at.tzinfo is None:
+        ready_at = ready_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - ready_at <= DISCARD_FRESH_WINDOW
+
+
+def _pending(db, version_id, user, *, allow_just_completed=False):
     version = (db.query(AssetVersion).filter(AssetVersion.id == version_id,
                AssetVersion.deleted_at.is_(None)).with_for_update().first())
     if not version:
@@ -103,7 +116,8 @@ def _pending(db, version_id, user):
     require_project_role(db, asset.project_id, user, ProjectRole.editor)
     if version.created_by != user.id:
         raise HTTPException(403, "Not authorized for this upload")
-    if version.processing_status != ProcessingStatus.uploading:
+    if version.processing_status != ProcessingStatus.uploading and not (
+            allow_just_completed and _just_completed(version)):
         raise HTTPException(409, "Upload is no longer open")
     prefix = build_prefix(asset.project_id, asset.id, version.id)
     media = db.query(MediaFile).filter(MediaFile.version_id == version.id,
@@ -216,7 +230,13 @@ def uploaded(version_id: uuid.UUID, db: Session = Depends(get_db), user: User = 
 
 @router.post("/complete")
 def complete(body: CompleteIngest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    asset, version, media, prefix = _pending(db, body.version_id, user)
+    asset, version, media, prefix = _pending(db, body.version_id, user, allow_just_completed=True)
+    if version.processing_status == ProcessingStatus.ready:
+        # The desktop retries /complete when the connection drops mid-request;
+        # if the first call landed, answer as it did instead of a 409 that
+        # would turn a finished upload into a failure.
+        return {"asset_id": asset.id, "version_id": version.id, "status": "ready",
+                "is_private": version.is_private}
     _enabled(db)
     files = _objects(prefix)
     total = sum(f["size_bytes"] for f in files)
@@ -253,8 +273,11 @@ def abort(body: VersionRequest, db: Session = Depends(get_db), user: User = Depe
     until /complete, so the segments already sent would sit in the bucket with
     no row pointing at them. A brand-new video that loses its only version goes
     with it, or it would linger as an empty card.
+
+    A version that completed moments ago can still be discarded by its uploader
+    (see DISCARD_FRESH_WINDOW): the cancel arrived while /complete was running.
     """
-    asset, version, _, _ = _pending(db, body.version_id, user)
+    asset, version, _, _ = _pending(db, body.version_id, user, allow_just_completed=True)
     counts = cleanup_tasks.PurgeCounts()
     cleanup_tasks._purge_version(db, version.id, counts)
     remaining = db.query(AssetVersion.id).filter(AssetVersion.asset_id == asset.id).first()

@@ -149,7 +149,8 @@ async function uploadVideo({ videoId, projectId, folderId, title, assetId, resum
   onProgress?: (progress: UploadProgressPayload) => void,
   onReady?: () => void,
   onReserved?: (assetId: string) => void,
-  onVersionOpen?: (versionId: string) => void) {
+  onVersionOpen?: (versionId: string) => void,
+  onConnection?: (online: boolean) => void) {
     if (active.has(videoId)) {
       throw new Error('Ese video ya se esta subiendo.');
     }
@@ -194,6 +195,18 @@ async function uploadVideo({ videoId, projectId, folderId, title, assetId, resum
         control,
         onReserved: (reserved: string) => onReserved?.(reserved),
         onVersionOpen: (version: string) => onVersionOpen?.(version),
+        // Un corte de red no es un fallo: la subida espera y sigue sola. Queda
+        // en el historial para poder explicar despues por que tardo.
+        onConnection: (state: 'offline' | 'online', detail?: string) => {
+          if (state === 'offline') {
+            activityLog.warning('Subidas', `Se perdió la conexión mientras se subía ${video.title}.`,
+              'La subida se reanudará sola cuando vuelva la conexión.', detail ? { motivo: detail } : null);
+          } else {
+            activityLog.info('Subidas', `Se recuperó la conexión: continúa la subida de ${video.title}.`);
+          }
+          onConnection?.(state === 'online');
+        },
+        discard: (version: string) => discardVersion(version),
         metadata: {
           title: String(title || video.title).trim(),
           originalFilename: video.sourcePath,
@@ -403,9 +416,75 @@ function pauseAll(): number {
  * archivos del bucket y sus filas. Sin esto, cancelar un trabajo pausado o
  * fallido dejaba los segmentos subidos huerfanos para siempre.
  */
-function discardVersion(versionId: string | null | undefined): Promise<boolean> {
-  if (!versionId) return Promise.resolve(false);
-  return api.abortIngest(versionId);
+const PENDING_DISCARDS_KEY = 'freeframe.pendingDiscards';
+const DISCARD_RETRY_MS = 60_000;
+let discardTimer: ReturnType<typeof setTimeout> | null = null;
+let discarding: Promise<void> | null = null;
+
+function pendingDiscards(): string[] {
+  const stored = preferencesRepo.get(PENDING_DISCARDS_KEY, []);
+  return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
+}
+
+function savePendingDiscards(ids: string[]): void {
+  try {
+    if (ids.length) preferencesRepo.set(PENDING_DISCARDS_KEY, [...new Set(ids)]);
+    else preferencesRepo.remove(PENDING_DISCARDS_KEY);
+  } catch (error) {
+    console.error('[freeframe] no se pudo guardar el descarte pendiente:', serviceError(error).message);
+  }
+}
+
+function scheduleDiscards(): void {
+  if (discardTimer || pendingDiscards().length === 0) return;
+  discardTimer = setTimeout(() => {
+    discardTimer = null;
+    void retryPendingDiscards();
+  }, DISCARD_RETRY_MS);
+  discardTimer.unref?.();
+}
+
+/**
+ * Vuelve a pedir al servidor que borre las versiones canceladas que no se
+ * pudieron descartar (sin red, app cerrada justo despues de cancelar). Se
+ * llama al arrancar y cada minuto mientras quede alguna: hasta que el servidor
+ * confirme, esos segmentos siguen ocupando espacio en el bucket.
+ */
+function retryPendingDiscards(): Promise<void> {
+  if (discarding) return discarding;
+  discarding = (async () => {
+    const ids = pendingDiscards();
+    if (ids.length === 0 || !hasSession()) return;
+    const left: string[] = [];
+    for (const id of ids) {
+      if ((await api.discardIngest(id)) === 'retry') left.push(id);
+    }
+    // Lo que se agrego mientras tanto tambien se conserva.
+    const added = pendingDiscards().filter((id) => !ids.includes(id));
+    savePendingDiscards([...left, ...added]);
+  })().finally(() => {
+    discarding = null;
+    scheduleDiscards();
+  });
+  return discarding;
+}
+
+/**
+ * Descarta en el servidor una version que ya no se va a terminar: borra sus
+ * archivos del bucket y sus filas. Sin esto, cancelar un trabajo pausado o
+ * fallido dejaba los segmentos subidos huerfanos para siempre.
+ *
+ * Si no hay red, el pedido queda guardado y se repite solo: cancelar sin
+ * conexion no puede dejar archivos olvidados en el bucket.
+ */
+async function discardVersion(versionId: string | null | undefined): Promise<boolean> {
+  if (!versionId) return false;
+  const outcome = await api.discardIngest(versionId);
+  if (outcome === 'retry') {
+    savePendingDiscards([...pendingDiscards(), versionId]);
+    scheduleDiscards();
+  }
+  return outcome === 'discarded';
 }
 
 module.exports = {
@@ -426,5 +505,6 @@ module.exports = {
   cancelAll,
   pauseAll,
   discardVersion,
+  retryPendingDiscards,
   active
 };

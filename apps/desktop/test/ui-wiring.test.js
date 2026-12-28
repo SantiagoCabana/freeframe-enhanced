@@ -190,12 +190,22 @@ assert(publicationRepo.includes('version_id=@versionId')
 assert(uploaderService.includes('async function loadResumable(')
   && uploaderService.includes('if (file.path === MASTER_NAME) continue;')
   && uploaderService.includes('sizeByPath.get(file.path) === file.sizeBytes')
-  && uploaderService.includes('if (cancelled) {\n      await api.abortIngest(ingest.versionId);'),
+  && uploaderService.includes('if (cancelled) {\n      await (discard ?? api.abortIngest)(ingest.versionId);'),
   'reanudar salta solo los archivos íntegros y un fallo no cierra la versión');
 assert(uploaderService.includes('const MAX_ATTEMPTS = 6;')
   && uploaderService.includes('RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 507, 509])')
-  && uploaderService.includes('if (!isRetryable(error)) break;'),
+  && uploaderService.includes('if (!isTransient(error) || transient >= MAX_ATTEMPTS - 1) throw error;'),
   'un error transitorio del almacenamiento se reintenta con espera creciente y un 403 corta de inmediato');
+// Un corte de red no es un fallo: la subida espera sin límite y sigue donde iba.
+assert(uploaderService.includes('const RECONNECT_DELAYS_MS = [2000, 5000, 10000, 20000, 30000];')
+  && uploaderService.includes('await rest(delay, ctx.control);')
+  && uploaderService.includes('withReconnect(() => api.completeIngest(')
+  && uploaderService.includes('AbortSignal.timeout(PUT_TIMEOUT_MS)')
+  && freeframeService.includes("'freeframe.pendingDiscards'")
+  && publicationService.includes('void freeframeService.retryPendingDiscards();')
+  && publicationService.includes('void freeframeService.discardVersion(uploaded.versionId);')
+  && activityPanelView.includes('Reconectando…'),
+  'sin red la subida reintenta sola, avisa «Reconectando…» y el descarte de lo cancelado no se pierde');
 assert(ffmpegRunner.includes('class StderrCollector')
   && ffmpegRunner.includes('NOISE_LINE.test(line)')
   && activityLogService.includes('function tailLines(')
@@ -411,14 +421,27 @@ assert(remoteView.includes("document.createElement('video')"), 'el detalle rende
 assert(remoteView.includes('window.api.freeframe.assetStream(assetId, selected?.id ?? null)'),
   'el reproductor solicita el proxy HLS autenticado de la versión elegida');
 assert(remoteView.includes('const previewedVersions = new Map<string, string>()')
-  && /choice\.addEventListener\('click', \(\) => \{[\s\S]*?previewedVersions\.set\(asset\.id, versionId\);[\s\S]*?\}\);/.test(remoteView),
+  && /run: \(\) => \{\s*if \(isShown \|\| !isReadyVersion\(version\)\) return;\s*previewedVersions\.set\(asset\.id, versionId\);[\s\S]*?\}/.test(remoteView),
   'elegir una versión solo cambia la previsualización local');
-assert(/choice\.addEventListener\('click', \(\) => \{(?:(?!\}\);)[\s\S])*\}\);/.test(remoteView)
-  && !/choice\.addEventListener\('click', \(\) => \{(?:(?!\}\);)[\s\S])*publishVersion/.test(remoteView),
-  'el selector de versiones nunca publica');
-assert(remoteView.includes("'Publicar esta versión'")
-  && /confirmDialog\(\{[\s\S]*?\}\);\s*if \(!confirmed\) return;[\s\S]*?window\.api\.freeframe\.publishVersion\(asset\.id, selectedId\)/.test(remoteView),
-  'publicar es una acción separada y confirmada');
+assert(!/run: \(\) => \{\s*if \(isShown(?:(?!\n {8}\}\n)[\s\S])*publishVersion/.test(remoteView),
+  'elegir una versión en el menú nunca publica');
+assert(/confirmDialog\(\{[\s\S]*?\}\);\s*if \(!confirmed\) return;[\s\S]*?window\.api\.freeframe\.publishVersion\(asset\.id, versionId\)/.test(remoteView)
+  && remoteView.includes('label: `Publicar ${versionTag(shown)}`')
+  && remoteView.includes("entries.push({ separator: true }"),
+  'publicar es una opción aparte, al final del menú y confirmada');
+// Versiones al estilo de Vimeo: un "v3 ▾" discreto junto a Actualizar, sin
+// la sección grande ni los textos explicativos del panel lateral.
+assert(!remoteView.includes('buildVersionSection')
+  && !remoteView.includes('Esta es la versión que muestra el enlace compartido')
+  && !remoteView.includes('Elegir una versión solo la muestra aquí')
+  && remoteView.includes("button.id = 'remote-version-menu'")
+  && remoteView.includes('actionsHost.insertBefore(versionMenu,')
+  && remoteView.includes('if (listed.length < 2) {')
+  && remoteView.includes("dotLabel: version.is_published ? 'Publicada' : undefined")
+  && remoteView.includes('disabled: !isReadyVersion(version)'),
+  'las versiones se eligen desde un botón pequeño vN junto a Actualizar');
+assert(fs.readFileSync(path.join(root, 'src/renderer/core/floating-menu.ts'), 'utf8').includes("isChoice ? 'menuitemradio' : 'menuitem'"),
+  'el menú marca la versión que se ve como elección, accesible');
 assert(!css.includes('max-height: calc(100vh - 370px)'),
   'el reproductor no puede colapsar por un cálculo negativo de altura');
 assert(/\.detail-content\s*\{[\s\S]*?width:\s*min\(100%,\s*900px\);/.test(css)
@@ -534,7 +557,7 @@ assert(publicationService.includes('freeframeService.pauseAll()')
   'cerrar la app pausa las subidas: al reabrir continúan en vez de empezar de cero');
 assert(publicationService.includes('void freeframeService.discardVersion(job.versionId)')
   && publicationService.includes("job.phase === 'error' && job.versionId")
-  && freeframeService.includes('return api.abortIngest(versionId)'),
+  && freeframeService.includes('const outcome = await api.discardIngest(versionId);'),
   'cancelar un trabajo pausado o quitar uno fallido descarta su versión y sus archivos en el servidor');
 // --- Sin sesión la app abre en la pantalla de acceso ---------------------
 {

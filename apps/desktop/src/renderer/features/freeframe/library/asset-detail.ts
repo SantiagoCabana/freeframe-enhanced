@@ -4,14 +4,14 @@
 
 import type { AssetSummary, AssetVersionSummary, ThumbnailHistoryItem } from '../../../../shared/contracts/index.js';
 import { clear, el, emptyState } from '../../../core/dom.js';
-import { attachFloatingMenu } from '../../../core/floating-menu.js';
+import { attachFloatingMenu, type FloatingMenuEntry } from '../../../core/floating-menu.js';
 import { formatDate, formatSize } from '../../../core/format.js';
 import { icon } from '../../../core/icons.js';
 import { attachVideoPlayer } from '../../../core/video-player.js';
 import { openThumbnailDialog } from '../thumbnail-dialog.js';
 import { assetActions, newVersion, report } from './actions.js';
 import { cachedRead, viewCache } from './cache.js';
-import { barNode, detailNode, gridNode } from './dom-refs.js';
+import { barNode, detailNode, gridNode, refreshBtn } from './dom-refs.js';
 import { load } from './lifecycle.js';
 import { saveNavigation, scheduleNavigationSave } from './navigation-store.js';
 import { confirmDialog } from '../../../core/prompt-dialog.js';
@@ -32,8 +32,8 @@ export type EditableAssetField = 'name' | 'description';
 
 /**
  * Version que se previsualiza en esta ventana, por video. Es una eleccion
- * local: nunca cambia lo que reproduce el enlace compartido. Solo el boton
- * "Publicar esta version" lo hace.
+ * local: nunca cambia lo que reproduce el enlace compartido. Solo la opcion
+ * "Publicar vN" del menu de versiones lo hace.
  */
 const previewedVersions = new Map<string, string>();
 
@@ -58,84 +58,95 @@ function versionLabel(version: AssetVersionSummary): string {
   return `Versión ${version.version_number}`;
 }
 
-function buildVersionSection(asset: AssetSummary, versions: AssetVersionSummary[],
-  selected: AssetVersionSummary | null, keepScroll: () => void): HTMLElement {
-  const section = el('section', 'detail-versions');
-  section.setAttribute('aria-labelledby', 'detail-versions-title');
-  const heading = el('h2', 'detail-versions-title', 'Versiones');
-  heading.id = 'detail-versions-title';
-  section.appendChild(heading);
-  section.appendChild(el('p', 'detail-versions-hint',
-    'Elegir una versión solo la muestra aquí. El enlace compartido sigue mostrando la versión publicada.'));
+function versionTag(version: AssetVersionSummary): string {
+  return `v${version.version_number}`;
+}
 
-  if (!versions.length) {
-    section.appendChild(el('p', 'detail-versions-empty', 'Este video todavía no tiene versiones.'));
-    return section;
+function versionState(version: AssetVersionSummary): string {
+  if (version.processing_status === 'failed') return 'con error';
+  if (!isReadyVersion(version)) return 'procesando';
+  return formatDate(version.ready_at || version.created_at);
+}
+
+async function publishVersion(asset: AssetSummary, version: AssetVersionSummary,
+  keepScroll: () => void): Promise<void> {
+  const versionId = version.id;
+  if (!versionId) return;
+  const confirmed = await confirmDialog({
+    title: `¿Publicar la ${versionLabel(version).toLowerCase()}?`,
+    message: 'Quienes abran el enlace de este video verán esta versión. La dirección y los ajustes del enlace no cambian.',
+    confirmLabel: `Publicar ${versionTag(version)}`
+  });
+  if (!confirmed) return;
+  try {
+    const response = await window.api.freeframe.publishVersion(asset.id, versionId);
+    if (!response.ok) { report(response.error || 'No se pudo publicar la versión.'); return; }
+    report(`${versionLabel(version)} publicada.`);
+    viewCache.delete(`asset:${asset.id}`);
+    keepScroll();
+    await load({ force: true });
+  } catch (cause) {
+    report(errorMessage(cause, 'No se pudo publicar la versión.'));
+  }
+}
+
+/**
+ * Selector de versiones compacto, al estilo de Vimeo: un "v3 ▾" junto a
+ * Actualizar. Elegir una version solo cambia lo que se ve en esta ventana;
+ * publicar es una opcion aparte al final del menu, con su confirmacion.
+ * Con una sola version no hay nada que elegir: se muestra "v1" sin menu.
+ */
+function buildVersionMenu(asset: AssetSummary, versions: AssetVersionSummary[],
+  selected: AssetVersionSummary | null, keepScroll: () => void): HTMLButtonElement | null {
+  const listed = versions.filter((version) => version.id);
+  const shown = selected || listed[0] || null;
+  if (!shown) return null;
+
+  const button = el('button', 'mini-btn toolbar-version-btn');
+  button.id = 'remote-version-menu';
+  button.type = 'button';
+  button.appendChild(el('span', 'toolbar-version-label', versionTag(shown)));
+
+  if (listed.length < 2) {
+    button.disabled = true;
+    button.classList.add('is-single');
+    button.title = shown.is_published ? 'Única versión, publicada' : 'Única versión';
+    button.setAttribute('aria-label', `${versionLabel(shown)}, única versión`);
+    return button;
   }
 
-  const list = el('ul', 'detail-version-list');
-  for (const version of versions) {
-    const versionId = version.id;
-    if (!versionId) continue;
-    const item = el('li', 'detail-version-item');
-    const choice = el('button', 'detail-version-choice');
-    choice.type = 'button';
-    choice.dataset.versionId = versionId;
-    const ready = isReadyVersion(version);
-    const isSelected = selected?.id === versionId;
-    choice.disabled = !ready;
-    choice.setAttribute('aria-pressed', String(isSelected));
-    if (isSelected) choice.classList.add('is-selected');
-    const name = el('span', 'detail-version-name', versionLabel(version));
-    const meta = el('span', 'detail-version-meta', formatDate(version.ready_at || version.created_at));
-    const badges = el('span', 'detail-version-badges');
-    if (version.is_published) badges.appendChild(el('span', 'detail-version-badge is-published', 'Publicada'));
-    else if (ready && version.is_private) badges.appendChild(el('span', 'detail-version-badge is-private', 'Privada'));
-    if (!ready) badges.appendChild(el('span', 'detail-version-badge', version.processing_status === 'failed' ? 'Con error' : 'Procesando'));
-    if (isSelected) badges.appendChild(el('span', 'detail-version-badge is-previewing', 'Viendo'));
-    choice.append(name, meta, badges);
-    choice.addEventListener('click', () => {
-      if (isSelected || !ready) return;
-      previewedVersions.set(asset.id, versionId);
-      keepScroll();
-      void load();
+  button.appendChild(icon('chevron-down', 'toolbar-version-chevron'));
+  button.title = 'Cambiar de versión';
+  button.setAttribute('aria-label', `${versionLabel(shown)}. Cambiar de versión`);
+  attachFloatingMenu(button, () => {
+    const entries: FloatingMenuEntry[] = listed.map((version) => {
+      // `listed` ya descarta las versiones sin id.
+      const versionId = String(version.id);
+      const isShown = version.id === shown.id;
+      return {
+        label: versionTag(version),
+        meta: versionState(version),
+        checked: isShown,
+        disabled: !isReadyVersion(version),
+        dotLabel: version.is_published ? 'Publicada' : undefined,
+        run: () => {
+          if (isShown || !isReadyVersion(version)) return;
+          previewedVersions.set(asset.id, versionId);
+          keepScroll();
+          void load();
+        }
+      };
     });
-    item.appendChild(choice);
-    list.appendChild(item);
-  }
-  section.appendChild(list);
-
-  const selectedId = selected?.id;
-  if (selected && selectedId && !selected.is_published) {
-    const publish = el('button', 'detail-action detail-publish-version');
-    publish.type = 'button';
-    publish.append(icon('upload', 'menu-icon'), el('span', 'detail-action-label', 'Publicar esta versión'));
-    publish.addEventListener('click', async () => {
-      const confirmed = await confirmDialog({
-        title: `¿Publicar la ${versionLabel(selected).toLowerCase()}?`,
-        message: 'Quienes abran el enlace de este video verán esta versión. La dirección y los ajustes del enlace no cambian.',
-        confirmLabel: 'Publicar esta versión'
+    if (!shown.is_published && isReadyVersion(shown)) {
+      entries.push({ separator: true }, {
+        label: `Publicar ${versionTag(shown)}`,
+        icon: 'upload',
+        run: () => publishVersion(asset, shown, keepScroll)
       });
-      if (!confirmed) return;
-      publish.disabled = true;
-      try {
-        const response = await window.api.freeframe.publishVersion(asset.id, selectedId);
-        if (!response.ok) { report(response.error || 'No se pudo publicar la versión.'); return; }
-        report(`${versionLabel(selected)} publicada.`);
-        viewCache.delete(`asset:${asset.id}`);
-        keepScroll();
-        await load({ force: true });
-      } catch (cause) {
-        report(errorMessage(cause, 'No se pudo publicar la versión.'));
-      } finally {
-        if (publish.isConnected) publish.disabled = false;
-      }
-    });
-    section.appendChild(publish);
-  } else if (selected) {
-    section.appendChild(el('p', 'detail-versions-status', 'Esta es la versión que muestra el enlace compartido.'));
-  }
-  return section;
+    }
+    return entries;
+  }, `versions-${asset.id}`);
+  return button;
 }
 
 function updateAssetLocally(asset: AssetSummary, field: EditableAssetField, value: string): void {
@@ -472,8 +483,7 @@ export async function loadAssetView(generation: number): Promise<void> {
     railActions.appendChild(openBtn);
   }
 
-  rail.append(railActions, buildVersionSection(asset, versions, selected, keepScroll),
-    buildShareSection(asset, () => load()));
+  rail.append(railActions, buildShareSection(asset, () => load()));
 
   detailNode.replaceChildren(scroll, rail);
   detailNode.dataset.assetId = assetId;
@@ -490,6 +500,10 @@ export async function loadAssetView(generation: number): Promise<void> {
   const actionsHost = barNode.querySelector<HTMLElement>('.browser-actions');
   const oldMenu = document.querySelector('#remote-asset-menu');
   if (oldMenu) oldMenu.remove();
+  document.querySelector('#remote-version-menu')?.remove();
+  const versionMenu = buildVersionMenu(asset, versions, selected, keepScroll);
+  // Va justo antes de Actualizar, como en el reproductor de Vimeo.
+  if (versionMenu && actionsHost) actionsHost.insertBefore(versionMenu, refreshBtn.parentElement === actionsHost ? refreshBtn : null);
   setMenuSeq(menuSeq + 1);
   const menuBtn = el('button', 'mini-btn toolbar-menu-btn');
   menuBtn.id = 'remote-asset-menu';

@@ -835,7 +835,11 @@ export function UploadsPanel({
   // row whose turn has begun, so the action is offered exactly while it has
   // someone to act on.
   const anyQueued = counts.queued > 0
-  const failedCount = counts.failed + appFailed.length
+  // A job someone cancelled is listed under Failed, labelled «Cancelled», but
+  // it is not a failure: only real failures light the red mark.
+  const appBroken = appFailed.filter((job) => job.phase === 'failed').length
+  const failedCount = counts.failed + appBroken
+  const failedTabCount = counts.failed + appFailed.length
   // Something is really moving: a running browser upload or an app job that
   // is still reporting. Waiting rows and interrupted jobs do not count.
   const moving = counts.active - counts.queued > 0 || appActive.some(isDesktopJobMoving)
@@ -844,7 +848,7 @@ export function UploadsPanel({
   const tabs: { id: FilterTab; label: string; count: number }[] = [
     { id: 'active', label: 'Active', count: counts.active + appActive.length },
     { id: 'complete', label: 'Complete', count: counts.complete },
-    { id: 'failed', label: 'Failed', count: failedCount },
+    { id: 'failed', label: 'Failed', count: failedTabCount },
   ]
 
   return (

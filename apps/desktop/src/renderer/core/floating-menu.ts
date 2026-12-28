@@ -8,6 +8,14 @@ export type FloatingMenuAction = {
   label: string;
   icon?: IconName;
   danger?: boolean;
+  /** Se muestra pero no se puede elegir (p.ej. una version que aun procesa). */
+  disabled?: boolean;
+  /** Convierte la opcion en una eleccion: true marca la actual con ✓. */
+  checked?: boolean;
+  /** Texto secundario a la derecha, mas discreto que la etiqueta. */
+  meta?: string;
+  /** Punto de color junto a la etiqueta; `dotLabel` lo describe a lectores de pantalla. */
+  dotLabel?: string | undefined;
   run: () => void | Promise<unknown>;
 };
 
@@ -77,10 +85,26 @@ function buildMenu(actions: FloatingMenuEntry[], ownerKey: string, withIcons: bo
       continue;
     }
     const item = el('button', action.danger ? 'is-danger' : null);
+    const isChoice = typeof action.checked === 'boolean';
+    if (isChoice) {
+      item.classList.add('entry-menu-choice');
+      item.appendChild(el('span', 'entry-menu-check', action.checked ? '✓' : ''));
+    }
     if (withIcons && action.icon) item.appendChild(labeledIcon(action.icon, action.label));
+    else if (isChoice || action.meta || action.dotLabel) item.appendChild(el('span', 'entry-menu-label', action.label));
     else item.textContent = action.label;
+    if (action.dotLabel) {
+      const dot = el('span', 'entry-menu-dot');
+      dot.title = action.dotLabel;
+      item.appendChild(dot);
+    }
+    if (action.meta) item.appendChild(el('span', 'entry-menu-meta', action.meta));
     item.type = 'button';
-    item.setAttribute('role', 'menuitem');
+    item.disabled = Boolean(action.disabled);
+    item.setAttribute('role', isChoice ? 'menuitemradio' : 'menuitem');
+    if (isChoice) item.setAttribute('aria-checked', String(action.checked));
+    const spoken = [action.label, action.dotLabel, action.meta].filter(Boolean).join(', ');
+    if (spoken !== action.label) item.setAttribute('aria-label', spoken);
     item.addEventListener('click', () => {
       closeFloatingMenu();
       void action.run();
@@ -89,7 +113,7 @@ function buildMenu(actions: FloatingMenuEntry[], ownerKey: string, withIcons: bo
   }
 
   menu.addEventListener('keydown', (event) => {
-    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)'));
     if (!items.length) return;
     const current = Math.max(0, items.indexOf(document.activeElement as HTMLButtonElement));
     let target: HTMLButtonElement | undefined;
@@ -136,7 +160,7 @@ export function openContextMenu(anchor: HTMLElement, actions: FloatingMenuEntry[
   menuAnchor = anchor;
   contextPoint = point;
   positionOpenMenu();
-  menu.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+  menu.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')?.focus();
 }
 
 export function attachContextMenu(target: HTMLElement, actions: () => FloatingMenuEntry[], ownerKey: string): void {

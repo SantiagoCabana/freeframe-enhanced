@@ -152,12 +152,22 @@ function updateJobRow(nodes: ActivityRowNodes, job: PublicationJob): void {
   const percent = typeof job.percent === 'number' ? ` ${Math.round(job.percent)}%` : '';
   const eta = job.phase === 'converting' && !download ? formatEta(job.etaSec ?? null) : '';
   nodes.state.replaceChildren();
-  if (['queued', 'converting', 'uploading'].includes(job.phase) && typeof job.percent !== 'number') {
+  // Sin red la subida no falla: espera y reintenta sola. Se dice asi, en vez
+  // de dejar un porcentaje congelado que parece un cuelgue.
+  const reconnecting = Boolean(job.reconnecting) && job.phase === 'uploading';
+  nodes.row.classList.toggle('activity-reconnecting', reconnecting);
+  if (reconnecting
+    || (['queued', 'converting', 'uploading'].includes(job.phase) && typeof job.percent !== 'number')) {
     nodes.state.appendChild(el('span', 'button-spinner'));
   }
   const ownPhase = download ? downloadPhaseById.get(job.id) : undefined;
   const phaseText = ownPhase ? downloadLabels[ownPhase] : labels[job.phase];
-  nodes.state.appendChild(document.createTextNode(`${phaseText}${percent}${eta ? ` · ${eta}` : ''}`));
+  nodes.state.appendChild(document.createTextNode(reconnecting
+    ? `Reconectando…${percent}`
+    : `${phaseText}${percent}${eta ? ` · ${eta}` : ''}`));
+  nodes.state.title = reconnecting
+    ? 'Se perdió la conexión. La subida continuará sola cuando vuelva.'
+    : '';
   // Una fila en error se quedaba sin ningun boton: el trabajo estaba ahi, con
   // su mensaje, y la unica salida era limpiar la cola y volver a empezar de
   // cero. Reintentar retoma el mismo trabajo sin reconvertir ni reenviar lo

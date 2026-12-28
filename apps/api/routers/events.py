@@ -16,8 +16,8 @@ from ..config import settings
 from ..database import SessionLocal
 from ..middleware.auth import optional_bearer_scheme
 from ..services.auth_service import decode_token
-from ..services.event_service import event_stream
-from ..services.permissions import EVENTS_ACCESS_REVOKED, project_events_denial
+from ..services.event_service import DESKTOP_JOBS_CHANNEL, event_stream
+from ..services.permissions import EVENTS_ACCESS_REVOKED, project_events_denial, user_events_denial
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -50,6 +50,63 @@ def _denial(project_id: uuid.UUID, user_id: uuid.UUID, token_version: int) -> Op
         return project_events_denial(db, project_id, user_id, token_version)
     finally:
         db.close()
+
+
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no",
+}
+
+
+def _user_denial(user_id: uuid.UUID, token_version: int) -> Optional[str]:
+    db = SessionLocal()
+    try:
+        return user_events_denial(db, user_id, token_version)
+    finally:
+        db.close()
+
+
+# Declared before /{project_id}: that route would otherwise take the request
+# and reject "desktop-jobs" as an invalid UUID.
+@router.get("/desktop-jobs")
+async def stream_desktop_jobs(
+    token: Optional[str] = Query(None),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_bearer_scheme),
+):
+    """Live notice that desktop work changed, for the uploads panel.
+
+    Carries no data: on each `desktop_jobs_changed` the panel refetches
+    GET /me/desktop-jobs, which filters by project. That keeps one stream per
+    tab instead of one per project, and nothing leaks through it.
+    """
+    claims = _access_claims(credentials.credentials if credentials else None, token)
+    if claims is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authenticated")
+    user_id, token_version, expires_at = claims
+
+    async def authorize() -> Optional[str]:
+        return await asyncio.to_thread(_user_denial, user_id, token_version)
+
+    checked_at = asyncio.get_running_loop().time()
+    denial = await authorize()
+    if denial is not None:
+        detail = "Not allowed" if denial == EVENTS_ACCESS_REVOKED else "Not authenticated"
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+    return StreamingResponse(
+        event_stream(
+            DESKTOP_JOBS_CHANNEL,
+            authorize,
+            max_auth_age_seconds=settings.sse_auth_max_age_seconds,
+            recheck_seconds=settings.sse_auth_recheck_seconds,
+            expires_at=expires_at,
+            checked_at=checked_at,
+            channel=DESKTOP_JOBS_CHANNEL,
+        ),
+        media_type="text/event-stream",
+        headers=_SSE_HEADERS,
+    )
 
 
 @router.get("/{project_id}")

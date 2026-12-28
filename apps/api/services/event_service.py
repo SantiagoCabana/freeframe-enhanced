@@ -19,6 +19,15 @@ def _channel(project_id) -> str:
     return f"project:{project_id}"
 
 
+# One channel for the whole instance, not one per project: the uploads panel
+# lists desktop work from every project the reader can see, and subscribing to
+# each of them would mean one stream per project per open tab. The event says
+# only "something changed" — no ids, no names — and the reader refetches
+# GET /me/desktop-jobs, which applies the permissions.
+DESKTOP_JOBS_CHANNEL = "desktop-jobs"
+DESKTOP_JOBS_CHANGED = "desktop_jobs_changed"
+
+
 def _encode(event_type: str, payload: dict) -> str:
     return json.dumps({"type": event_type, "payload": payload})
 
@@ -80,6 +89,17 @@ def publish_sync(project_id, event_type: str, payload: dict) -> bool:
         return False
 
 
+def publish_desktop_jobs_changed() -> bool:
+    """Tell every open uploads panel that desktop work changed. Best-effort,
+    like publish_sync: the panel also polls, so a lost event only delays it."""
+    try:
+        _get_sync_redis().publish(DESKTOP_JOBS_CHANNEL, _encode(DESKTOP_JOBS_CHANGED, {}))
+        return True
+    except Exception:
+        logger.warning("SSE publish failed for %s", DESKTOP_JOBS_CHANGED, exc_info=True)
+        return False
+
+
 def _format(data) -> str:
     try:
         parsed = json.loads(data)
@@ -108,6 +128,7 @@ async def event_stream(
     recheck_seconds: float,
     expires_at: Optional[float] = None,
     checked_at: Optional[float] = None,
+    channel: Optional[str] = None,
 ) -> AsyncGenerator[str, None]:
     """Subscribe to a project's channel and yield SSE messages for as long as
     the subscriber stays authorized.
@@ -132,11 +153,15 @@ async def event_stream(
     Once a check gives a reason, the stream sends a final `revoked` event
     carrying it and ends. If the check itself fails (the database is down) the
     stream ends without one, and the client's reconnect gets a fresh decision.
+
+    `channel` overrides the project's channel for streams that are not about a
+    single project (the desktop jobs one); `project_id` then only labels logs.
     """
     keepalive_seconds = min(recheck_seconds, KEEPALIVE_MAX_SECONDS)
+    name = channel or _channel(project_id)
     r = _get_redis()
     pubsub = r.pubsub()
-    await pubsub.subscribe(_channel(project_id))
+    await pubsub.subscribe(name)
     loop = asyncio.get_running_loop()
     if checked_at is None:
         checked_at = loop.time()
@@ -177,5 +202,5 @@ async def event_stream(
                 yield ": keepalive\n\n"
                 sent_at = loop.time()
     finally:
-        await pubsub.unsubscribe(_channel(project_id))
+        await pubsub.unsubscribe(name)
         await pubsub.aclose()

@@ -859,6 +859,13 @@
   box-shadow: none;
 }
 
+.entry-menu button:disabled { color: var(--text-muted); cursor: default; }
+.entry-menu-choice { min-width: 190px; }
+.entry-menu-check { width: 12px; flex: 0 0 12px; color: var(--primary); font-weight: 700; }
+.entry-menu-label { min-width: 0; }
+.entry-menu-dot { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: var(--success); }
+.entry-menu-meta { margin-left: auto; padding-left: 14px; color: var(--text-soft); font-size: 0.72rem; font-weight: 400; }
+
 .entry-menu button.is-danger { color: var(--error); }
 .entry-menu button.is-danger:hover:not(:disabled) { background: var(--error-soft); }
 

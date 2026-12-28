@@ -151,6 +151,23 @@ def project_events_denial(
     return None
 
 
+def user_events_denial(db: Session, user_id: uuid.UUID, token_version: int) -> str | None:
+    """Why this user may not keep an instance-wide event stream open, or None.
+
+    The same account rule as project_events_denial without the project part:
+    the stream only carries "refetch" notices, and the refetch applies the
+    per-project permissions itself.
+    """
+    row = db.execute(
+        select(User.status, User.token_version).where(User.id == user_id, User.deleted_at.is_(None))
+    ).first()
+    if row is None or row.status == UserStatus.deactivated:
+        return EVENTS_ACCESS_REVOKED
+    if row.token_version != token_version:
+        return EVENTS_TOKEN_REVOKED
+    return None
+
+
 def can_access_asset(db: Session, asset: Asset, user: User) -> bool:
     """Check if user can access the asset via any path.
 
