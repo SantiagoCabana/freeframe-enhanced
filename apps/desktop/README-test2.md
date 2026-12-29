@@ -11,12 +11,35 @@ La aplicación guarda sesión, historial y colas en `FreeFrame-desktop-test2`.
 Introduce solamente servidores de confianza: recibirán tu contraseña. No se ha validado el aislamiento del historial local entre
 distintos servidores: utiliza esta copia únicamente con una instancia de prueba.
 
-La integración de Ingest en test2 es experimental. Las cargas PUT están desactivadas
-y faltan las purgas y la gestión de huérfanos; no activar operaciones inseguras en el
-bucket compartido con producción. La comprobación de la ruta de ingesta sin iniciar
-sesión solo indica que la ruta responde, no que la carga esté habilitada. Se necesita
-una cuenta de prueba y un almacenamiento aislado para validar el flujo completo.
+El bucket de test2 se comparte con producción: el borrado definitivo y la cancelación
+de subidas borran archivos de R2.
 
-Para compilar y ejecutar las pruebas: `npm run typecheck` y `npm test`. Esta copia
-no incluye binarios FFmpeg: el empaquetado requiere proporcionar el binario compatible
-en `bin` según la plataforma, sin copiarlo desde fuentes no verificadas.
+## Ejecutar la app desde el código (sin descargarla)
+
+```bash
+cd apps/desktop
+npm ci                 # una vez, o cuando cambie package-lock.json
+mkdir -p bin && cp /ruta/al/ffmpeg bin/ffmpeg   # FFmpeg verificado (ver abajo)
+npm run dev            # compila y abre la app con el código de esta rama
+```
+
+Después de cada cambio basta cerrar la app y volver a ejecutar `npm start`
+(`npm run dev` además recompila `better-sqlite3` para Electron). Sin `bin/ffmpeg`
+la app abre, pero no puede convertir.
+
+FFmpeg fijado: release `autobuild-2026-11-30-12-45` de `BtbN/FFmpeg-Builds`,
+`ffmpeg-N-129410-g7deb6639f9-linux64-gpl.tar.xz`
+(sha256 `d6f0959892078e58b7e1c7f90c00a8385c69bbcbfbce7a26f53892523ab972d7`) y
+`ffmpeg-N-129410-g7deb6639f9-win64-gpl.zip`
+(sha256 `18fbb8bf7aea6afd9defd850778e71f5944131b7cab49f5e32931fe8826a3822`).
+
+## Publicación
+
+Cada push a `feat/desktop` que toque `apps/desktop/` ejecuta
+`.github/workflows/desktop-release.yml`: pruebas, compilación del `.exe` portable y del
+`.AppImage` con ese FFmpeg verificado, y una release `desktop-vX.Y.Z` nueva (último
+número + 1) marcada como la más reciente. La web descarga siempre de
+`releases/latest` y la API (`DESKTOP_VERSION_SOURCE=github`) informa esa versión a la
+app para avisar de la actualización.
+
+Pruebas locales: `npm run typecheck`, `npm test` y después `npm run test:db`.

@@ -1,0 +1,172 @@
+name: Desktop release
+
+# Cada cambio de la app de escritorio que llega a feat/desktop se prueba,
+# se compila para Windows y Linux y se publica como una version nueva en
+# GitHub Releases. La web ("Descarga la App") apunta siempre a
+# releases/latest y la API lee de ahi la version vigente, asi que publicar
+# aqui basta para que todos vean la actualizacion.
+
+on:
+  push:
+    branches: [feat/desktop]
+    paths:
+      - "apps/desktop/**"
+      - "!apps/desktop/**/*.md"
+      - ".github/workflows/desktop-release.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: "20"
+  FFMPEG_RELEASE: autobuild-2026-11-30-12-45
+  FFMPEG_LINUX: ffmpeg-N-129410-g7deb6639f9-linux64-gpl
+  FFMPEG_LINUX_SHA256: d6f0959892078e58b7e1c7f90c00a8385c69bbcbfbce7a26f53892523ab972d7
+  FFMPEG_WIN: ffmpeg-N-129410-g7deb6639f9-win64-gpl
+  FFMPEG_WIN_SHA256: 18fbb8bf7aea6afd9defd850778e71f5944131b7cab49f5e32931fe8826a3822
+
+jobs:
+  version:
+    name: Calcular version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: next
+        name: Siguiente version
+        run: |
+          set -euo pipefail
+          current=$(node -p "require('./apps/desktop/package.json').version")
+          latest=$(git ls-remote --tags origin 'refs/tags/desktop-v*' \
+            | sed -n 's#.*refs/tags/desktop-v\([0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' \
+            | sort -V | tail -n 1)
+          latest=${latest:-0.0.0}
+          # Si alguien subio a mano la version del package.json por encima de
+          # la ultima publicada, se respeta; si no, se suma uno al ultimo numero.
+          if [ "$(printf '%s\n%s\n' "$latest" "$current" | sort -V | tail -n 1)" = "$current" ] \
+             && [ "$current" != "$latest" ]; then
+            next=$current
+          else
+            IFS=. read -r major minor patch <<< "$latest"
+            next="$major.$minor.$((patch + 1))"
+          fi
+          echo "Ultima publicada: $latest - package.json: $current - nueva: $next"
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Pruebas
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Herramientas del sistema
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg xvfb
+      - run: npm ci --no-audit --no-fund
+      - name: npm test
+        run: xvfb-run -a npm test
+      - name: npm run test:db
+        run: xvfb-run -a npm run test:db
+
+  build-linux:
+    name: AppImage (Linux)
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: FFmpeg fijado y verificado
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/ffmpeg.tar.xz \
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/${FFMPEG_RELEASE}/${FFMPEG_LINUX}.tar.xz"
+          echo "${FFMPEG_LINUX_SHA256}  /tmp/ffmpeg.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/ffmpeg.tar.xz -C /tmp
+          mkdir -p bin
+          install -m 755 "/tmp/${FFMPEG_LINUX}/bin/ffmpeg" bin/ffmpeg
+      - run: npm ci --no-audit --no-fund
+      - run: npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
+      - run: npm run build:linux -- --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: apps/desktop/distribucion/FreeFrame-Desktop.AppImage
+          if-no-files-found: error
+
+  build-windows:
+    name: Portable (Windows)
+    needs: [version, test]
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: FFmpeg fijado y verificado
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/$env:FFMPEG_RELEASE/$env:FFMPEG_WIN.zip" -OutFile $zip
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          if ($hash -ne $env:FFMPEG_WIN_SHA256) { throw "SHA-256 de FFmpeg inesperado: $hash" }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          Copy-Item (Join-Path $env:RUNNER_TEMP "$env:FFMPEG_WIN\bin\ffmpeg.exe") bin\ffmpeg.exe
+      - run: npm ci --no-audit --no-fund
+      - run: npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
+      - run: npm run build:win -- --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: apps/desktop/distribucion/FreeFrame-Desktop.exe
+          if-no-files-found: error
+
+  release:
+    name: Publicar
+    needs: [version, build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Crear release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          notes=$(git log -1 --format=%s "$GITHUB_SHA")
+          gh release create "desktop-v${VERSION}" \
+            artifacts/windows/FreeFrame-Desktop.exe \
+            artifacts/linux/FreeFrame-Desktop.AppImage \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "FreeFrame Desktop ${VERSION}" \
+            --notes "$notes" \
+            --latest

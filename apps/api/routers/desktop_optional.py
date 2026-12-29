@@ -5,9 +5,10 @@ import hmac
 import http.client
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,7 @@ class DesktopSettings(BaseSettings):
     desktop_latest_version: str = ""
     desktop_download_url: str = ""
     desktop_release_notes: str = ""
+    desktop_version_source: str = "env"
     critical_alert_token: str = Field(default="", repr=False)
     critical_alert_token_sha256: str = Field(default="", repr=False)
     google_chat_webhook_url: str = Field(default="", repr=False)
@@ -43,14 +45,82 @@ def _allowed_download_url(url: str) -> bool:
     return bool(_DRIVE_URL.match(url) or _RELEASES_URL.fullmatch(url))
 
 
-@router.get("/hls-ingest/desktop-version")
-def desktop_version():
+_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+_GITHUB_LATEST = "https://api.github.com/repos/SantiagoCabana/freeframe-enhanced/releases/latest"
+_GITHUB_TAG = re.compile(r"desktop-v([0-9]+\.[0-9]+\.[0-9]+)")
+_GITHUB_TTL = timedelta(minutes=5)
+_GITHUB_RETRY = timedelta(minutes=1)
+_github_cache: dict = {"at": None, "value": None}
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def _clean_notes(text) -> str | None:
+    if not isinstance(text, str):
+        return None
+    return " ".join(text.split())[:280] or None
+
+
+def _fetch_github_release() -> dict | None:
+    """Latest desktop release published by CI, or None if GitHub can't say."""
+    try:
+        response = httpx.get(
+            _GITHUB_LATEST,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "freeframe-api"},
+            timeout=5,
+            follow_redirects=False,
+        )
+        if response.status_code != 200:
+            return None
+        body = response.json()
+    except (httpx.HTTPError, ValueError):
+        return None
+    if not isinstance(body, dict) or body.get("draft") or body.get("prerelease"):
+        return None
+    match = _GITHUB_TAG.fullmatch(str(body.get("tag_name") or ""))
+    url = str(body.get("html_url") or "")
+    if not match or not _RELEASES_URL.fullmatch(url):
+        return None
+    return {"version": match.group(1), "url": url, "notes": _clean_notes(body.get("body"))}
+
+
+def _github_release() -> dict | None:
+    """Cached so every app checking for updates doesn't hit GitHub's rate limit."""
+    now = datetime.now(timezone.utc)
+    checked = _github_cache["at"]
+    ttl = _GITHUB_TTL if _github_cache["value"] else _GITHUB_RETRY
+    if checked is None or now - checked >= ttl:
+        _github_cache["value"] = _fetch_github_release() or _github_cache["value"]
+        _github_cache["at"] = now
+    return _github_cache["value"]
+
+
+def _configured_release() -> dict | None:
     version = desktop_settings.desktop_latest_version.strip()
     url = desktop_settings.desktop_download_url.strip()
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not _allowed_download_url(url):
+    if not _VERSION.fullmatch(version) or not _allowed_download_url(url):
+        return None
+    return {"version": version, "url": url, "notes": _clean_notes(desktop_settings.desktop_release_notes)}
+
+
+@router.get("/hls-ingest/desktop-version")
+def desktop_version():
+    """Newest desktop build the app should offer.
+
+    With DESKTOP_VERSION_SOURCE=github the answer follows the releases CI
+    publishes on every push, so nobody has to bump a variable in the server;
+    the configured version stays as the fallback when GitHub is unreachable,
+    and the higher of the two wins.
+    """
+    candidates = [_configured_release()]
+    if desktop_settings.desktop_version_source.strip().lower() == "github":
+        candidates.append(_github_release())
+    found = [item for item in candidates if item]
+    if not found:
         raise HTTPException(404, "Not found")
-    notes = " ".join(desktop_settings.desktop_release_notes.split())[:280]
-    return {"version": version, "url": url, "notes": notes or None}
+    return max(found, key=lambda item: _version_key(item["version"]))
 
 
 def _public_web_url() -> str | None:

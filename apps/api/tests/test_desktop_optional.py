@@ -71,6 +71,82 @@ def test_version_rejects_other_github_urls(client, url):
     assert client.get('/hls-ingest/desktop-version').status_code == 404
 
 
+RELEASE_TAG = 'https://github.com/SantiagoCabana/freeframe-enhanced/releases/tag/desktop-v1.0.42'
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """GitHub's latest-release answer, swappable per test; counts calls."""
+    state = {'calls': 0, 'status': 200, 'body': {
+        'tag_name': 'desktop-v1.0.42', 'html_url': RELEASE_TAG,
+        'body': ' Build 42\n de feat/desktop ', 'draft': False, 'prerelease': False,
+    }, 'error': None}
+
+    def fake_get(url, **kwargs):
+        state['calls'] += 1
+        assert url == desktop._GITHUB_LATEST
+        assert kwargs.get('follow_redirects') is False
+        if state['error']:
+            raise state['error']
+        return Mock(status_code=state['status'], json=Mock(return_value=state['body']))
+
+    monkeypatch.setattr(desktop.httpx, 'get', fake_get)
+    monkeypatch.setattr(desktop, '_github_cache', {'at': None, 'value': None})
+    return state
+
+
+def test_version_follows_github_only_when_asked(client, github):
+    assert client.get('/hls-ingest/desktop-version').status_code == 404
+    assert github['calls'] == 0, 'without DESKTOP_VERSION_SOURCE=github the API never calls GitHub'
+    desktop.desktop_settings.desktop_version_source = 'github'
+    assert client.get('/hls-ingest/desktop-version').json() == {
+        'version': '1.0.42', 'url': RELEASE_TAG, 'notes': 'Build 42 de feat/desktop'
+    }
+
+
+def test_version_from_github_is_cached(client, github):
+    desktop.desktop_settings.desktop_version_source = 'github'
+    for _ in range(3):
+        assert client.get('/hls-ingest/desktop-version').json()['version'] == '1.0.42'
+    assert github['calls'] == 1
+
+
+def test_version_prefers_the_newest_source(client, github):
+    desktop.desktop_settings.desktop_version_source = 'github'
+    desktop.desktop_settings.desktop_latest_version = '1.1.0'
+    desktop.desktop_settings.desktop_download_url = 'https://github.com/SantiagoCabana/freeframe-enhanced/releases/latest'
+    assert client.get('/hls-ingest/desktop-version').json()['version'] == '1.1.0'
+    desktop.desktop_settings.desktop_latest_version = '1.0.9'
+    assert client.get('/hls-ingest/desktop-version').json()['version'] == '1.0.42'
+
+
+@pytest.mark.parametrize('change', [
+    {'status': 404},
+    {'error': desktop.httpx.ConnectError('down')},
+    {'body': {'tag_name': 'v1.0.42', 'html_url': RELEASE_TAG}},
+    {'body': {'tag_name': 'desktop-v1.0.42', 'html_url': 'https://github.com/evil/repo/releases/tag/x'}},
+    {'body': {'tag_name': 'desktop-v1.0.42', 'html_url': RELEASE_TAG, 'draft': True}},
+    {'body': {'tag_name': 'desktop-v1.0.42', 'html_url': RELEASE_TAG, 'prerelease': True}},
+    {'body': ['not', 'a', 'release']},
+])
+def test_version_falls_back_when_github_is_unusable(client, github, change):
+    github.update(change)
+    desktop.desktop_settings.desktop_version_source = 'github'
+    assert client.get('/hls-ingest/desktop-version').status_code == 404
+    desktop.desktop_settings.desktop_latest_version = '1.0.10'
+    desktop.desktop_settings.desktop_download_url = 'https://github.com/SantiagoCabana/freeframe-enhanced/releases/latest'
+    assert client.get('/hls-ingest/desktop-version').json()['version'] == '1.0.10'
+
+
+def test_version_keeps_the_last_good_answer_when_github_fails(client, github, monkeypatch):
+    desktop.desktop_settings.desktop_version_source = 'github'
+    assert client.get('/hls-ingest/desktop-version').json()['version'] == '1.0.42'
+    github['error'] = desktop.httpx.ConnectError('down')
+    monkeypatch.setitem(desktop._github_cache, 'at', desktop.datetime(2000, 1, 1, tzinfo=desktop.timezone.utc))
+    assert client.get('/hls-ingest/desktop-version').json()['version'] == '1.0.42'
+    assert github['calls'] == 2
+
+
 def test_alert_auth_validation_and_limits(client, monkeypatch):
     token = 'a' * 40
     body = {'kind': 'Prueba manual', 'state': 'prueba', 'test': True, 'occurredAt': '2026-01-01T00:00:00Z'}
