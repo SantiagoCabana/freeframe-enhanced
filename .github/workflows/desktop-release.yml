@@ -1,6 +1,6 @@
 name: Desktop release
 
-# Cada cambio de la app de escritorio que llega a feat/desktop se prueba,
+# Cada cambio de la app de escritorio que llega a feat/frontend se prueba,
 # se compila para Windows y Linux y se publica como una version nueva en
 # GitHub Releases. La web ("Descarga la App") apunta siempre a
 # releases/latest y la API lee de ahi la version vigente, asi que publicar
@@ -8,11 +8,10 @@ name: Desktop release
 
 on:
   push:
-    branches: [feat/desktop]
+    branches: [feat/frontend]
     paths:
       - "apps/desktop/**"
       - "!apps/desktop/**/*.md"
-      - ".github/workflows/desktop-release.yml"
   workflow_dispatch:
 
 concurrency:
