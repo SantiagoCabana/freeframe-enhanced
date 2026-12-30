@@ -11,6 +11,7 @@ import { attachVideoPlayer } from '../../../core/video-player.js';
 import { openThumbnailDialog } from '../thumbnail-dialog.js';
 import { assetActions, newVersion, report } from './actions.js';
 import { cachedRead, viewCache } from './cache.js';
+import { forgetCovers, stableCover } from './covers.js';
 import { barNode, detailNode, gridNode, refreshBtn } from './dom-refs.js';
 import { load } from './lifecycle.js';
 import { saveNavigation, scheduleNavigationSave } from './navigation-store.js';
@@ -294,9 +295,10 @@ function buildVideoDetails(asset: AssetSummary, file: NonNullable<AssetVersionSu
   thumbnailRow.appendChild(el('h3', 'video-detail-label', 'Miniatura'));
   const thumbnailChoices = el('div', 'video-thumbnail-choices');
   const thumbnail = el('div', 'video-details-thumbnail');
-  if (asset.thumbnail_url) {
+  const thumbnailUrl = stableCover(asset.id, asset.thumbnail_url);
+  if (thumbnailUrl) {
     const image = document.createElement('img');
-    image.src = asset.thumbnail_url;
+    image.src = thumbnailUrl;
     image.alt = `Miniatura de ${asset.name}`;
     image.draggable = false;
     thumbnail.appendChild(image);
@@ -314,6 +316,7 @@ function buildVideoDetails(asset: AssetSummary, file: NonNullable<AssetVersionSu
       const response = await window.api.freeframe.uploadThumbnail(asset.id, selection);
       if (!response.ok) { report(response.error || 'No se pudo guardar la miniatura.'); return; }
       viewCache.delete(`asset:${asset.id}`);
+      forgetCovers(asset.id);
       for (const cachedValue of viewCache.values()) {
         if (Array.isArray(cachedValue) || !('assets' in cachedValue)) continue;
         const listed = cachedValue.assets.find((item) => item.id === asset.id);
@@ -343,7 +346,7 @@ function buildVideoDetails(asset: AssetSummary, file: NonNullable<AssetVersionSu
         choice.disabled = true;
         const activated = await window.api.freeframe.activateThumbnail(asset.id, item.id);
         if (!activated.ok) { choice.disabled = false; report(activated.error); return; }
-        viewCache.delete(`asset:${asset.id}`); await load({ force: true });
+        viewCache.delete(`asset:${asset.id}`); forgetCovers(asset.id); await load({ force: true });
       });
       thumbnailChoices.appendChild(choice);
     };
@@ -433,7 +436,7 @@ export async function loadAssetView(generation: number): Promise<void> {
   // La portada del video corresponde a su ultima version; al previsualizar
   // otra no se usa para no mostrar una imagen que no le pertenece.
   const poster = !selected || !asset.latest_version || selected.id === asset.latest_version.id
-    ? asset.thumbnail_url || ''
+    ? stableCover(asset.id, asset.thumbnail_url) || ''
     : '';
   const cover = el('div', 'detail-cover');
   const file = (shownVersion && shownVersion.files && shownVersion.files[0]) || {};

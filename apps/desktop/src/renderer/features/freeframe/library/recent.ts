@@ -8,6 +8,7 @@
 import type { RecentVideoSummary } from '../../../../shared/contracts/index.js';
 import { el } from '../../../core/dom.js';
 import { formatDate } from '../../../core/format.js';
+import { stableCover } from './covers.js';
 import { openSearchResult } from './navigate.js';
 import { account, view } from './state.js';
 
@@ -79,9 +80,10 @@ export function createRecentSection(): { section: HTMLElement; start: () => void
     card.title = `${item.name} · ${item.project_name}`;
     const cover = el('div', 'recent-cover');
     cover.appendChild(el('span', 'recent-cover-fallback', '▶'));
-    if (item.thumbnail_url) {
+    const coverUrl = stableCover(item.id, item.thumbnail_url);
+    if (coverUrl) {
       const image = document.createElement('img');
-      image.src = item.thumbnail_url;
+      image.src = coverUrl;
       image.alt = '';
       image.loading = 'lazy';
       image.addEventListener('error', () => image.remove());

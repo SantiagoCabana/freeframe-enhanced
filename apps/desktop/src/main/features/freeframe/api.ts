@@ -133,14 +133,37 @@ class ApiError extends Error {
    * se arregla esperando a que vuelva la conexion.
    */
   offline: boolean;
+  /** Se agoto el tiempo de espera; distinto de un corte de conexion. */
+  timedOut: boolean;
 
-  constructor(message: string, status: number, body: unknown, offline = false) {
+  constructor(message: string, status: number, body: unknown, offline = false, timedOut = false) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.body = body;
     this.offline = offline;
+    this.timedOut = timedOut;
   }
+}
+
+/**
+ * Esperas antes de repetir una consulta GET que fallo por la red. Un corte
+ * breve (socket reutilizado que el servidor ya cerro, DNS momentaneo) suele
+ * resolverse al segundo intento. Mutable solo para que las pruebas no esperen.
+ */
+const networkRetry = { delaysMs: [1000, 2000] };
+
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Codigo del error de red de Node (ECONNRESET, ENOTFOUND...), si lo hay. */
+function networkErrorCode(error: unknown): string {
+  let current: unknown = error;
+  for (let depth = 0; current && depth < 4; depth++) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && code) return code;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return '';
 }
 
 /** Quita la barra final para que las concatenaciones no dupliquen `/`. */
@@ -202,13 +225,35 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutM
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
-      throw new ApiError('La peticion tardo demasiado. Revisa tu conexion.', 0, null, true);
+      throw new ApiError('La peticion tardo demasiado. Revisa tu conexion.', 0, null, true, true);
     }
-    // Un fallo de red llega como TypeError con mensaje generico.
+    // Un fallo de red llega como TypeError generico; el motivo real va en
+    // `cause.code` y es lo unico que permite distinguir un corte de un DNS.
     const message = error instanceof Error ? error.message : String(error);
-    throw new ApiError(`No se pudo conectar con el servidor: ${message}`, 0, null, true);
+    const code = networkErrorCode(error);
+    const detail = code && !message.includes(code) ? `${message} (${code})` : message;
+    throw new ApiError(`No se pudo conectar con el servidor: ${detail}`, 0, null, true);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * Repite una consulta GET si la red fallo antes de obtener respuesta.
+ *
+ * Solo GET: repetir una escritura podria aplicarla dos veces. Tampoco se
+ * repite un timeout, que ya espero bastante y triplicaria la demora.
+ */
+async function fetchWithRetry(url: string, options: RequestInit, timeoutMs: number | undefined, idempotent: boolean): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fetchWithTimeout(url, options, timeoutMs);
+    } catch (error) {
+      const delay = networkRetry.delaysMs[attempt];
+      const retryable = idempotent && error instanceof ApiError && error.offline && !error.timedOut;
+      if (!retryable || delay === undefined) throw error;
+      await wait(delay);
+    }
   }
 }
 
@@ -325,7 +370,7 @@ async function authed(
     options.body = JSON.stringify(body);
   }
 
-  const response = await fetchWithTimeout(url, options, timeoutMs);
+  const response = await fetchWithRetry(url, options, timeoutMs, method === 'GET' && !form);
 
   if (response.status === 401 && !retried) {
     const renewed = await refresh(current.baseUrl, current.refreshToken);
@@ -936,6 +981,8 @@ async function ingestHealth(ingestUrl: string): Promise<{ ok: boolean; status?: 
 module.exports = {
   ApiError,
   REQUEST_TIMEOUT_MS,
+  networkRetry,
+  networkErrorCode,
   normalizeBaseUrl,
   validateServerUrl,
   deriveIngestUrl,

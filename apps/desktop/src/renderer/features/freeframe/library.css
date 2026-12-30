@@ -668,6 +668,35 @@
   display: block;
 }
 
+/* Tarjetas provisionales mientras llega el contenido de una carpeta nueva. */
+.entry-skeleton { pointer-events: none; }
+.entry-skeleton:hover { border-color: var(--border); box-shadow: var(--shadow-sm); }
+.entry-skeleton .entry-info { padding: 11px 11px 12px; }
+.entry-skeleton .entry-body { display: flex; flex-direction: column; gap: 7px; width: 100%; }
+
+.skeleton-cover,
+.skeleton-line {
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.3s ease-in-out infinite;
+}
+
+.skeleton-line { display: block; border-radius: 4px; }
+.skeleton-title { width: 70%; height: 0.8rem; }
+.skeleton-meta { width: 42%; height: 0.62rem; }
+.browser-grid.is-list .entry-skeleton .skeleton-cover { width: 136px; flex: 0 0 136px; }
+.browser-grid.is-list .entry-skeleton .entry-body { flex-direction: column; align-items: flex-start; }
+
+@keyframes skeleton-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-cover,
+  .skeleton-line { animation: none; }
+}
+
 .entry-glyph {
   width: 58px;
   height: 58px;

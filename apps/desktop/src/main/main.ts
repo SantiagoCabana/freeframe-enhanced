@@ -3,6 +3,8 @@
 const { app, BrowserWindow, screen } = require('electron');
 const path = require('path');
 
+require('./core/stdio-guard').install();
+
 // Test2 no debe reutilizar sesiones ni colas de la aplicación existente.
 const testUserData = path.join(app.getPath('appData'), 'FreeFrame-desktop-test2');
 app.setName('FreeFrame-desktop-test2');

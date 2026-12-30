@@ -19,6 +19,10 @@ export const folderTreeRevisions = new Map<string, number>();
 export const folderTreeReads = new Map<string, { revision: number; request: Promise<FolderSummary[]> }>();
 export const expanded = new Set<string>();
 
+// Cuantos elementos se espera ver en cada carpeta (lo dice la tarjeta que la
+// abre). Solo sirve para dibujar tantas tarjetas provisionales como vendran.
+export const itemCountHints = new Map<string, number>();
+
 export function folderCacheKey(owner: string | null = projectId, parent: string | null = currentFolderId): string {
   return `folder:${owner}:${parent || 'root'}`;
 }

@@ -66,6 +66,42 @@ async function run() {
   await assert.rejects(api.probeServer('https://api.example.test'), /no es un servidor de FreeFrame/);
   global.fetch = async () => { throw new TypeError('fetch failed'); };
   await assert.rejects(api.probeServer('https://api.example.test'), /No se pudo conectar/);
+  // El mensaje de red incluye el codigo real (cause.code) para poder diagnosticar.
+  global.fetch = async () => {
+    throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+  };
+  const savedDelays = api.networkRetry.delaysMs;
+  api.networkRetry.delaysMs = [0, 0];
+  await assert.rejects(api.authed('/auth/me'), /No se pudo conectar con el servidor: fetch failed \(ECONNRESET\)/);
+
+  // Una consulta GET se repite tras un corte de red; una escritura nunca.
+  let attempts = 0;
+  global.fetch = async () => {
+    attempts += 1;
+    if (attempts < 3) throw new TypeError('fetch failed');
+    return response(200, { id: 'me' });
+  };
+  assert.deepStrictEqual(await api.authed('/auth/me'), { id: 'me' });
+  assert.strictEqual(attempts, 3, 'dos reintentos antes de rendirse');
+  attempts = 0;
+  global.fetch = async () => { attempts += 1; throw new TypeError('fetch failed'); };
+  await assert.rejects(api.authed('/auth/me'), (error) => error.offline === true);
+  assert.strictEqual(attempts, 3, 'tras dos reintentos se informa el error');
+  attempts = 0;
+  await assert.rejects(api.authed('/projects/p', { method: 'PATCH', body: { name: 'x' } }), /No se pudo conectar/);
+  assert.strictEqual(attempts, 1, 'una escritura no se repite');
+  attempts = 0;
+  global.fetch = async (url, options) => {
+    attempts += 1;
+    return new Promise((resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    });
+  };
+  await assert.rejects(api.authed('/auth/me', { timeoutMs: 5 }), /tardo demasiado/);
+  assert.strictEqual(attempts, 1, 'un timeout no se repite');
+  assert.deepStrictEqual(savedDelays, [1000, 2000], 'esperas de 1 s y 2 s entre intentos');
+  api.networkRetry.delaysMs = savedDelays;
+
   global.fetch = async () => response(200, { name: 'FreeFrame', web_url: 'javascript:alert(1)' });
   assert.strictEqual((await api.probeServer('https://api.example.test')).webUrl, null,
     'una dirección web rara no se guarda');

@@ -5,7 +5,8 @@
 import type { ProjectSummary } from '../../../../shared/contracts/index.js';
 import { clear, el, emptyState } from '../../../core/dom.js';
 import { assetActions, folderActions, projectActions, report } from './actions.js';
-import { cachedRead, folderCacheKey, viewCache } from './cache.js';
+import { cachedRead, folderCacheKey, itemCountHints, pendingReads, viewCache } from './cache.js';
+import { coverIdentity, stableCover } from './covers.js';
 import { detailNode, gridNode } from './dom-refs.js';
 import { internalDrag } from './drag-drop.js';
 import { assetMeta, buildEntry } from './entries.js';
@@ -57,6 +58,75 @@ export function fallbackToGrid(message: string): void {
   if (!gridNode.childElementCount) replaceGrid(emptyState(message), true);
 }
 
+/**
+ * Firma de un listado para saber si la respuesta fresca cambia algo. Las URLs
+ * firmadas cambian en cada respuesta aunque la imagen sea la misma, asi que
+ * se comparan sin la firma.
+ */
+function listingSignature(value: unknown): string {
+  return JSON.stringify(value, (_key, item) =>
+    typeof item === 'string' && /^https?:\/\//.test(item) ? coverIdentity(item) : item);
+}
+
+const SKELETON_MAX = 12;
+
+/**
+ * Tarjetas provisionales mientras llega el contenido de una carpeta que aun no
+ * se ha visto: la rejilla anterior no debe quedarse en pantalla bajo una miga
+ * de pan que ya apunta a otro sitio.
+ */
+function renderSkeleton(expected: number | undefined): void {
+  const count = Math.min(Math.max(expected ?? 6, 1), SKELETON_MAX);
+  const fragment = document.createDocumentFragment();
+  for (let index = 0; index < count; index++) {
+    const card = el('article', 'entry entry-skeleton');
+    card.setAttribute('aria-hidden', 'true');
+    const info = el('div', 'entry-info');
+    const body = el('span', 'entry-body');
+    body.append(el('span', 'skeleton-line skeleton-title'), el('span', 'skeleton-line skeleton-meta'));
+    info.appendChild(body);
+    card.append(el('div', 'entry-cover skeleton-cover'), info);
+    fragment.appendChild(card);
+  }
+  gridNode.setAttribute('aria-busy', 'true');
+  replaceGrid(fragment);
+  report('Cargando…');
+}
+
+type FolderRead = { folders: Awaited<ReturnType<typeof window.api.freeframe.folders>>; assets: Awaited<ReturnType<typeof window.api.freeframe.assets>> };
+
+function readFolder(ownerId: string, parent: string): Promise<FolderRead> {
+  return Promise.all([
+    window.api.freeframe.folders(ownerId, parent),
+    window.api.freeframe.assets(ownerId, parent)
+  ]).then(([folders, assets]) => ({ folders, assets }));
+}
+
+const PREFETCH_DELAY_MS = 150;
+
+/**
+ * Pide el contenido de una carpeta cuando el puntero se detiene sobre ella,
+ * para que al abrirla ya este en memoria.
+ */
+function prefetchOnHover(card: HTMLElement, ownerId: string, folderId: string | null): void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  card.addEventListener('mouseenter', () => {
+    timer = setTimeout(() => {
+      const key = folderCacheKey(ownerId, folderId);
+      if (viewCache.has(key) || pendingReads.has(key)) return;
+      void cachedRead(key, () => readFolder(ownerId, folderId || 'root')).then((response) => {
+        if (response.folders.ok && response.assets.ok && !viewCache.has(key)) {
+          viewCache.set(key, { folders: response.folders.data || [], assets: response.assets.data || [] });
+        }
+      }).catch(() => {});
+    }, PREFETCH_DELAY_MS);
+  });
+  card.addEventListener('mouseleave', () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  });
+}
+
 let recent: ReturnType<typeof createRecentSection> | null = null;
 
 function renderProjectsView(data: ProjectSummary[]): void {
@@ -86,7 +156,8 @@ function renderProjectsView(data: ProjectSummary[]): void {
   // En la raiz solo hay proyectos: el filtro "solo videos" no aplica y se
   // ignora en vez de dejar la pantalla vacia sin explicacion.
   for (const project of sortEntries(projects, 'project')) {
-    fragment.appendChild(buildEntry({
+    if (typeof project.assetCount === 'number') itemCountHints.set(folderCacheKey(project.id, null), project.assetCount);
+    const card = buildEntry({
       glyph: 'folder',
       folder: true,
       folderId: project.id,
@@ -99,7 +170,9 @@ function renderProjectsView(data: ProjectSummary[]): void {
         folderId: null
       },
       actions: projectActions(project)
-    }));
+    });
+    prefetchOnHover(card, project.id, null);
+    fragment.appendChild(card);
   }
   replaceGrid(fragment);
   if (!reuseRecent) recentBar.start();
@@ -119,6 +192,11 @@ export async function loadProjectsView(generation: number, force = false): Promi
   }
   const data = response.data || [];
   viewCache.set('projects', data);
+  // Si nada cambio, redibujar solo haria parpadear la rejilla y perder el scroll.
+  if (cachedProjects && listingSignature(cachedProjects) === listingSignature(data)) {
+    setProjects(data);
+    return;
+  }
   renderProjectsView(data);
 }
 
@@ -151,7 +229,8 @@ function renderFolderView(data: FolderViewData): void {
   const fragment = document.createDocumentFragment();
 
   for (const folder of folderList) {
-    fragment.appendChild(buildEntry({
+    if (projectId) itemCountHints.set(folderCacheKey(projectId, folder.id), folder.item_count || 0);
+    const card = buildEntry({
       glyph: 'folder',
       folder: true,
       folderId: folder.id,
@@ -166,7 +245,9 @@ function renderFolderView(data: FolderViewData): void {
       },
       actions: folderActions(folder),
       internalDrag: projectId ? { type: 'folder', id: folder.id, projectId, name: folder.name } : null
-    }));
+    });
+    if (projectId) prefetchOnHover(card, projectId, folder.id);
+    fragment.appendChild(card);
   }
 
   for (const asset of assetList) {
@@ -174,7 +255,7 @@ function renderFolderView(data: FolderViewData): void {
       glyph: 'video',
       name: asset.name,
       meta: assetMeta(asset),
-      coverUrl: asset.thumbnail_url || null,
+      coverUrl: stableCover(asset.id, asset.thumbnail_url),
       onOpen: () => enterAsset(asset),
       actions: assetActions(asset),
       internalDrag: projectId ? { type: 'asset', id: asset.id, projectId, name: asset.name } : null
@@ -205,16 +286,16 @@ export async function loadFolderView(generation: number, force = false): Promise
     ? cached as FolderViewData
     : null;
   if (cachedFolder) renderFolderView(cachedFolder);
+  else if (projectId) renderSkeleton(itemCountHints.get(key));
   if (!projectId) return;
   const ownerId = projectId;
   const parent = currentFolderId || 'root';
-  const response = await cachedRead(key, async () => {
-    const [folders, assets] = await Promise.all([
-      window.api.freeframe.folders(ownerId, parent),
-      window.api.freeframe.assets(ownerId, parent)
-    ]);
-    return { folders, assets };
-  }, force);
+  let response: FolderRead;
+  try {
+    response = await cachedRead(key, () => readFolder(ownerId, parent), force);
+  } finally {
+    if (generation === loadGeneration) gridNode.removeAttribute('aria-busy');
+  }
   if (generation !== loadGeneration) return;
   if (!response.folders.ok || !response.assets.ok) {
     report(response.folders.error || response.assets.error);
@@ -223,5 +304,10 @@ export async function loadFolderView(generation: number, force = false): Promise
   }
   const data = { folders: response.folders.data || [], assets: response.assets.data || [] };
   viewCache.set(key, data);
+  if (cachedFolder && listingSignature(cachedFolder) === listingSignature(data)) {
+    // Mismo contenido: se conserva lo dibujado (portadas, scroll y foco).
+    setCurrentListing({ kind: 'folder', key, folders: data.folders, assets: data.assets.filter((item) => item.asset_type === 'video') });
+    return;
+  }
   renderFolderView(data);
 }
