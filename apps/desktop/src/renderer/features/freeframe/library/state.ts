@@ -1,5 +1,5 @@
 import type { AssetSummary, FreeFrameServer, ProjectSummary } from '../../../../shared/contracts/index.js';
-import { DEFAULT_VIEW, type Customization, type TrailStep, type ViewPreferences } from '../uploads-model.js';
+import { normalizeViewPreferences, type Customization, type TrailStep, type ViewPreferences } from '../uploads-model.js';
 import type { AccountState, CurrentListing, ViewKind } from './types.js';
 
 /**
@@ -27,7 +27,7 @@ export let pendingSelectedEntryId: string | null = null;
 export let account: AccountState = { loggedIn: false, canPersist: false, offline: false, session: null };
 export let disposePlayer: (() => void) | null = null;
 export let customization: Customization = { favorites: [], folderColors: {} };
-export let viewPrefs: ViewPreferences = { ...DEFAULT_VIEW };
+export let viewPrefs: ViewPreferences = normalizeViewPreferences(null);
 export let menuSeq: number = 0;
 
 // La generacion invalida cargas en vuelo: si el usuario navega mientras una

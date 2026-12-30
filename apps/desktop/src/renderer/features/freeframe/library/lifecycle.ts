@@ -6,15 +6,17 @@ import type { FreeFrameServer } from '../../../../shared/contracts/index.js';
 import { closeFloatingMenu } from '../../../core/floating-menu.js';
 import { closeAccountMenu, renderAccount, showLoginScreen } from './account.js';
 import { report } from './actions.js';
+import { setCounts } from './feedback.js';
 import { loadAssetView } from './asset-detail.js';
 import { renderBreadcrumbs } from './breadcrumbs.js';
 import { ACCOUNT_TTL_MS, cachedRead, folderTreeReads, folderTreeRevisions, folderTrees, invalidateContent, pendingReads } from './cache.js';
-import { barNode, folderMenuBtn, newFolderBtn, newProjectBtn, refreshBtn, toolbarNode, uploadBtn } from './dom-refs.js';
+import { barNode, folderMenuBtn, newFolderBtn, newProjectBtn, refreshBtn } from './dom-refs.js';
 import { clearInternalDrag, hideOverlay, renderUploadHint } from './drag-drop.js';
 import { restoreNavigation } from './navigation-store.js';
 import { loadPreferences } from './preferences.js';
 import { applySidebarVisibility, renderSidebarControls, renderTree } from './sidebar-tree.js';
 import { account, accountCheckedAt, bumpLoadGeneration, currentAsset, currentFolderId, disposePlayer, loadGeneration, navigationRestored, projectId, projects, setAccount, setAccountCheckedAt, setCurrentListing, setDisposePlayer, setNavigationRestored, setProjects, setServer, view } from './state.js';
+import { syncToolbarControls } from './toolbar.js';
 import { setWebBaseUrl } from './urls.js';
 import { loadTrashView } from './trash.js';
 import { loadFolderView, loadProjectsView, showGrid } from './views.js';
@@ -29,21 +31,22 @@ export async function load({ force = false }: { force?: boolean } = {}): Promise
 
   if (!account.loggedIn) {
     barNode.hidden = true;
-    toolbarNode.hidden = true;
     renderSidebarControls(false);
     setProjects([]);
     setCurrentListing(null);
     renderTree();
     showGrid();
     report('');
+    setCounts(null);
     showLoginScreen(true);
     return;
   }
 
     barNode.hidden = false;
-    // La barra de vista no aplica al detalle de un video: ahi no hay lista
-    // que ordenar ni filtrar.
-    toolbarNode.hidden = view === 'asset';
+    // Apariencia y orden solo aplican a listas; el contador solo dentro de
+    // proyectos y carpetas (las vistas lo vuelven a poner al pintar).
+    syncToolbarControls();
+    if (view === 'root' || view === 'asset') setCounts(null);
     // `applySidebarVisibility` ya contempla el detalle: ahi no aplica ninguno
     // de los dos controles.
     applySidebarVisibility();
@@ -55,7 +58,6 @@ export async function load({ force = false }: { force?: boolean } = {}): Promise
     const insideProject = Boolean(projectId) && view !== 'root';
     newProjectBtn.hidden = view !== 'root';
     newFolderBtn.hidden = !insideProject || view === 'trash' || view === 'asset';
-    uploadBtn.hidden = !insideProject || view === 'trash' || view === 'asset';
     // Liberar espacio vive en la Papelera: es donde el usuario va cuando se
     // pregunta que esta ocupando sitio.
     folderMenuBtn.hidden = view !== 'folder' || !currentFolderId;

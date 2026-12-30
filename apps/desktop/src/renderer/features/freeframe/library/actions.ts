@@ -12,8 +12,8 @@ import { openProjectSettings } from '../project-settings-dialog.js';
 import { openShareDialog } from '../share-dialog.js';
 import type { Favorite } from '../uploads-model.js';
 import { folderTrees, invalidateContent, invalidateProjectContent } from './cache.js';
-import { summaryNode } from './dom-refs.js';
 import { downloadAsset } from './download-asset.js';
+import { report, reportError } from './feedback.js';
 import { load } from './lifecycle.js';
 import { enterAsset, goRoot, goToCrumb, jumpToFolder } from './navigate.js';
 import { editFolderStyle, isFavorite, toggleFavorite } from './preferences.js';
@@ -26,9 +26,7 @@ import { assetWebUrl } from './urls.js';
 // Acciones sobre carpetas y videos
 // -------------------------------------------------------------------------
 
-export function report(message: string | null | undefined): void {
-  summaryNode.textContent = message || '';
-}
+export { report, reportError } from './feedback.js';
 
 export function descendantFolderIds(nodes: FolderSummary[], targetId: string): string[] {
   const target = findFolderPath(nodes, targetId);
@@ -75,7 +73,7 @@ async function renameFolder(folder: FolderSummary): Promise<void> {
   });
   if (!name) return;
   const response = await window.api.freeframe.updateFolder(folder.id, { name });
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { reportError(response.error); return; }
   invalidateProjectContent();
   await reloadProjectTree();
   await load();
@@ -85,7 +83,7 @@ async function moveFolder(folder: FolderSummary): Promise<void> {
   const parentId = await chooseDestination(folder.id);
   if (parentId === undefined) return;
   const response = await window.api.freeframe.updateFolder(folder.id, { parent_id: parentId });
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { reportError(response.error); return; }
   invalidateProjectContent();
   await reloadProjectTree();
   await load();
@@ -100,7 +98,7 @@ async function trashFolder(folder: FolderSummary): Promise<void> {
   });
   if (!ok) return;
   const response = await window.api.freeframe.deleteFolder(folder.id);
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { reportError(response.error); return; }
   invalidateProjectContent();
   await reloadProjectTree();
   await load();
@@ -115,7 +113,7 @@ export async function trashCurrentFolder(folder: FolderSummary): Promise<void> {
   });
   if (!ok) return;
   const response = await window.api.freeframe.deleteFolder(folder.id);
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { reportError(response.error); return; }
   invalidateProjectContent();
   await reloadProjectTree();
   goToCrumb(Math.max(-1, trail.length - 2));
@@ -130,7 +128,7 @@ async function renameAsset(asset: AssetSummary): Promise<void> {
   });
   if (!name) return;
   const response = await window.api.freeframe.updateAsset(asset.id, { name });
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { reportError(response.error); return; }
   if (currentAsset && currentAsset.id === asset.id) {
     currentAsset.name = name;
     const step = trail[trail.length - 1];
@@ -146,7 +144,7 @@ export async function moveAsset(asset: AssetSummary): Promise<void> {
   const folderId = await chooseDestination();
   if (folderId === undefined) return;
   const response = await window.api.freeframe.moveAsset(asset.id, folderId);
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { reportError(response.error); return; }
   invalidateProjectContent();
   invalidateContent(`asset:${asset.id}`);
   await reloadProjectTree();
@@ -164,7 +162,7 @@ async function trashAsset(asset: AssetSummary): Promise<void> {
   });
   if (!ok) return;
   const response = await window.api.freeframe.deleteAsset(asset.id);
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { reportError(response.error); return; }
   invalidateProjectContent();
   invalidateContent(`asset:${asset.id}`);
   await reloadProjectTree();
@@ -182,9 +180,9 @@ export async function createFolderAt(ownerId: string, parentId: string | null, p
   });
   if (!name) return;
   const response = await window.api.freeframe.createFolder(ownerId, name, parentId);
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { reportError(response.error); return; }
   const created = response.data;
-  if (!created) { report('FreeFrame no devolvió la carpeta creada.'); return; }
+  if (!created) { reportError('FreeFrame no devolvió la carpeta creada.'); return; }
   invalidateProjectContent(ownerId);
   await reloadProjectTree(ownerId);
   const owner = projects.find((project) => project.id === ownerId)
@@ -256,7 +254,9 @@ export async function newVersion(asset: AssetSummary): Promise<void> {
   if (!projectId) return;
   report(`Nueva versión de “${asset.name}” añadida a la cola.`);
   const result = await ticket.done;
-  report(result.job.phase === 'done' ? 'Nueva versión publicada.' : result.job.error || 'No se pudo subir.');
+  // La cola de subidas ya registra el fallo en la actividad.
+  if (result.job.phase === 'done') report('Nueva versión publicada.');
+  else reportError(result.job.error || 'No se pudo subir.', { log: false });
   if (result.job.phase === 'done') {
     if (localHash) {
       await rememberPublishedFile(localHash, { assetId: asset.id, projectId, name: asset.name });
@@ -273,7 +273,8 @@ export function createShare(targetType: ShareTargetType, targetId: string, defau
     targetName: defaultTitle,
     submit: async (options) => {
       const response = await window.api.freeframe.createShare(targetType, targetId, options);
-      report(response.ok ? 'Enlace creado.' : response.error);
+      if (response.ok) report('Enlace creado.');
+      else reportError(response.error);
       if (response.ok && targetType === 'asset') {
         await window.api.preferences.set(`freeframe.shareSuppressed:${targetId}`, false);
       }
@@ -359,7 +360,7 @@ async function trashProject(project: ProjectSummary): Promise<void> {
   });
   if (!ok) return;
   const response = await window.api.freeframe.deleteProject(project.id);
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { reportError(response.error); return; }
   setProjects(projects.filter((item) => item.id !== project.id));
   folderTrees.delete(project.id);
   invalidateProjectContent(project.id);

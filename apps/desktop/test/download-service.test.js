@@ -182,7 +182,7 @@ function logged(level, pattern) {
     assert(!fs.existsSync(path.join(root,'cancelado-1.mp4')));
     assert.equal((await wait(service, survivor.id)).phase,'done');
     assert(fs.statSync(path.join(root,'sobrevive.mp4')).size > 0);
-    assert(logged('warning', /cancelada por el usuario/), 'registra la cancelacion');
+    assert(logged('info', /cancelada por el usuario/), 'registra la cancelacion');
 
     // Las filas terminadas siguen a la vista para que el usuario vea el resultado.
     assert(service.snapshot().some((job) => job.phase === 'done'), 'conserva el historial reciente');

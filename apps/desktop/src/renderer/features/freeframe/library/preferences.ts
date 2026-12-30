@@ -4,7 +4,7 @@
 
 import { applyFolderColorStyles, normalizeFolderColor, openFolderStyleDialog } from '../folder-style-dialog.js';
 import { DEFAULT_VIEW, normalizeCustomization, normalizeViewPreferences, type Favorite, type FavoriteType } from '../uploads-model.js';
-import { report } from './actions.js';
+import { reportError } from './actions.js';
 import { renderTree } from './sidebar-tree.js';
 import { customization, setCustomization, setViewPrefs, view, viewPrefs } from './state.js';
 import { syncToolbarControls } from './toolbar.js';
@@ -100,7 +100,7 @@ export async function toggleFavorite(entry: Favorite): Promise<void> {
   const saved = await saveCustomization();
   if (!saved.ok) {
     customization.favorites = previous;
-    report(saved.error);
+    reportError(saved.error);
     return;
   }
   renderTree();
@@ -115,7 +115,7 @@ async function setFolderColor(id: string, color: string): Promise<void> {
   const saved = await saveCustomization();
   if (!saved.ok) {
     customization.folderColors = previous;
-    report(saved.error);
+    reportError(saved.error);
     return;
   }
   renderTree();

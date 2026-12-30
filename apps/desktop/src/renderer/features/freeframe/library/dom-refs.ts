@@ -17,7 +17,6 @@ export const breadcrumbsNode = byId<HTMLElement>('remote-breadcrumbs');
 export const newProjectBtn = byId<HTMLButtonElement>('remote-new-project');
 export const sidebarNewProjectBtn = byId<HTMLButtonElement>('remote-sidebar-new-project');
 export const newFolderBtn = byId<HTMLButtonElement>('remote-new-folder');
-export const uploadBtn = byId<HTMLButtonElement>('remote-upload');
 export const folderMenuBtn = byId<HTMLButtonElement>('remote-folder-menu');
 export const refreshBtn = byId<HTMLButtonElement>('remote-refresh');
 
@@ -26,11 +25,10 @@ const brandZone = byId<HTMLElement>('app-brand-zone');
 export const treeNode = byId<HTMLElement>('remote-tree');
 export const sidebarToggleBtn = byId<HTMLButtonElement>('remote-sidebar-toggle');
 
-export const toolbarNode = byId<HTMLElement>('remote-toolbar');
-export const viewGridBtn = byId<HTMLButtonElement>('remote-view-grid');
-export const viewListBtn = byId<HTMLButtonElement>('remote-view-list');
-export const filterSelect = byId<HTMLSelectElement>('remote-filter');
-export const sortSelect = byId<HTMLSelectElement>('remote-sort');
+export const viewControlsNode = byId<HTMLElement>('remote-view-controls');
+export const appearanceBtn = byId<HTMLButtonElement>('remote-appearance');
+export const sortBtn = byId<HTMLButtonElement>('remote-sort');
+export const toastNode = byId<HTMLElement>('remote-toast');
 export const uploadHint = byId<HTMLElement>('remote-upload-hint');
 
 export const dropOverlay = byId<HTMLElement>('remote-drop-overlay');

@@ -195,7 +195,7 @@ async function uploadVideo({ videoId, projectId, folderId, title, assetId, resum
         // en el historial para poder explicar despues por que tardo.
         onConnection: (state: 'offline' | 'online', detail?: string) => {
           if (state === 'offline') {
-            activityLog.warning('Subidas', `Se perdió la conexión mientras se subía ${video.title}.`,
+            activityLog.info('Subidas', `Se perdió la conexión mientras se subía ${video.title}.`,
               'La subida se reanudará sola cuando vuelva la conexión.', detail ? { motivo: detail } : null);
           } else {
             activityLog.info('Subidas', `Se recuperó la conexión: continúa la subida de ${video.title}.`);

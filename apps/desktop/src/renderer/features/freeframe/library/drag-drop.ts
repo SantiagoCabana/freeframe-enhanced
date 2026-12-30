@@ -6,7 +6,7 @@ import { el } from '../../../core/dom.js';
 import { preflightFiles, preflightMessage } from '../../../core/file-preflight.js';
 import { icon } from '../../../core/icons.js';
 import { enqueueFiles } from '../../../core/publication-queue.js';
-import { descendantFolderIds, report } from './actions.js';
+import { descendantFolderIds, report, reportError } from './actions.js';
 import { expanded, folderTrees, invalidateProjectContent } from './cache.js';
 import { dropOverlay, dropText, panelNode, uploadHint } from './dom-refs.js';
 import { load } from './lifecycle.js';
@@ -117,7 +117,7 @@ async function moveInternal(entry: InternalDragEntry, folderId: string | null): 
   const response = entry.type === 'folder'
     ? await window.api.freeframe.updateFolder(entry.id, { parent_id: folderId })
     : await window.api.freeframe.moveAsset(entry.id, folderId);
-  if (!response.ok) { report(response.error); return; }
+  if (!response.ok) { reportError(response.error); return; }
   invalidateProjectContent(entry.projectId);
   await reloadProjectTree(entry.projectId);
   await load({ force: true });

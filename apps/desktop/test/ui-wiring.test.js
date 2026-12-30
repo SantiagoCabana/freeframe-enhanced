@@ -275,7 +275,7 @@ assert(!activityPanelView.includes("done: '✅ Listo'"),
 assert(css.includes('grid-template-columns: minmax(0, 1fr) auto'),
   'la cabecera reserva espacio estable para título y estados');
 
-for (const id of ['remote-new-folder', 'remote-upload', 'remote-refresh', 'tools-trash']) {
+for (const id of ['remote-new-folder', 'remote-refresh', 'remote-appearance', 'remote-sort', 'tools-trash']) {
   assert(html.includes(`id="${id}"`), `la nueva barra conserva ${id}`);
 }
 assert(!html.includes('id="remote-trash"'), 'Papelera ya no ocupa la barra del proyecto');
@@ -420,8 +420,24 @@ assert(/\.browser-grid\.is-empty\s*>\s*\.empty-hint\s*\{[\s\S]*?width:\s*100%;[\
   'el mensaje de carpeta vacía ocupa todo el ancho disponible');
 assert(remoteView.includes("gridNode.classList.toggle('is-empty', isEmpty)"),
   'la carpeta vacía conserva la columna completa aunque también muestre el aviso de arrastre');
-assert(/id="remote-upload"[^>]*class="mini-btn"|class="mini-btn"[^>]*id="remote-upload"/.test(html),
-  'Subir usa la misma variante blanca que Carpeta nueva');
+assert(!html.includes('id="remote-upload"') && !html.includes('id="remote-toolbar"')
+  && remoteView.includes("{ label: 'Subir', run: uploadHere }"),
+  'subir queda en arrastrar y soltar y en el menú contextual, sin botón ni segunda fila');
+assert(html.indexOf('id="remote-breadcrumbs"') < html.indexOf('id="remote-view-controls"')
+  && html.indexOf('id="remote-view-controls"') < html.indexOf('class="browser-actions"'),
+  'apariencia y orden comparten la línea del título, antes de las acciones');
+assert(remoteView.includes("'Mis proyectos'") && remoteView.includes("'count-badge'")
+  && !remoteView.includes('report(`${projects.length}')
+  && !remoteView.includes("report('Cargando…')"),
+  'la raíz titula Mis proyectos con su contador y no muestra textos de carga');
+assert(remoteView.includes("record(level, 'Biblioteca', text)")
+  && remoteView.includes('setCounts(counts.join'),
+  'los errores quedan en el registro y los contadores solo dentro de proyectos');
+assert(/\.browser-grid\.size-small:not\(\.is-list\)\s*\{\s*grid-template-columns:\s*repeat\(auto-fill, 200px\)/.test(css)
+  && /\.browser-grid\.size-large:not\(\.is-list\)\s*\{\s*grid-template-columns:\s*repeat\(auto-fill, 340px\)/.test(css)
+  && css.includes('.browser-grid.titles-3:not(.is-list) .entry-name { -webkit-line-clamp: 3; }')
+  && css.includes('.browser-grid.hide-info:not(.is-list)'),
+  'Apariencia ofrece tamaños S/M/L, títulos de hasta 3 líneas y ocultar la información');
 assert(/\.theme-options\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2,/.test(css)
   && /\.account-menu\s*\{\s*width:\s*218px;/.test(css),
   'el selector Claro/Oscuro no reserva una tercera opción ni ensancha el menú');
@@ -660,7 +676,7 @@ assert(/\.library-sidebar-toggle\s*\{[\s\S]*?border:\s*0;[\s\S]*?background:\s*t
   'el control lateral muestra solo el icono, sin círculo ni fondo');
 assert(css.includes('stroke-width: 2.25'), 'el icono lateral usa un trazo oscuro más marcado');
 for (const obsolete of ['.shell-action-icon', '.logs-test-status', '.account-bar {',
-  '.detail-head .entry-menu', '.browser-actions > .entry-menu', '.folder-tone-gray']) {
+  '.detail-head .entry-menu', '.browser-actions > .entry-menu', '.folder-tone-gray', '.library-toolbar', '.seg-btn']) {
   assert(!css.includes(obsolete), `el CSS ya no conserva la regla obsoleta ${obsolete}`);
 }
 assert(css.includes('.video-details-heading') && css.includes('font-size: 1.24rem'),
@@ -741,7 +757,7 @@ assert(floatingMenu.includes('export function attachContextMenu')
   && remoteView.includes('attachContextMenu(card, () => actions')
   && remoteView.includes("attachContextMenu(gridNode, () =>"),
   'videos, carpetas y fondo comparten un menú contextual accesible y sin iconos');
-assert(html.includes('Última modificación') && html.includes('Nombre A–Z') && html.includes('Fecha de subida')
+assert(remoteView.includes("'Más reciente' : 'Más antiguo'") && remoteView.includes("'A–Z' : 'Z–A'")
   && remoteView.includes('async function refreshCurrentView()')
   && remoteView.includes("{ label: 'Crear proyecto', run: createProject }")
   && remoteView.includes('async function createFolderHere()')

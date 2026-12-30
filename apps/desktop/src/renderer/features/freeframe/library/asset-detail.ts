@@ -9,7 +9,7 @@ import { formatDate, formatSize } from '../../../core/format.js';
 import { icon } from '../../../core/icons.js';
 import { attachVideoPlayer } from '../../../core/video-player.js';
 import { openThumbnailDialog } from '../thumbnail-dialog.js';
-import { assetActions, newVersion, report } from './actions.js';
+import { assetActions, newVersion, report, reportError } from './actions.js';
 import { cachedRead, viewCache } from './cache.js';
 import { forgetCovers, stableCover } from './covers.js';
 import { barNode, detailNode, gridNode, refreshBtn } from './dom-refs.js';
@@ -81,13 +81,13 @@ async function publishVersion(asset: AssetSummary, version: AssetVersionSummary,
   if (!confirmed) return;
   try {
     const response = await window.api.freeframe.publishVersion(asset.id, versionId);
-    if (!response.ok) { report(response.error || 'No se pudo publicar la versión.'); return; }
+    if (!response.ok) { reportError(response.error || 'No se pudo publicar la versión.'); return; }
     report(`${versionLabel(version)} publicada.`);
     viewCache.delete(`asset:${asset.id}`);
     keepScroll();
     await load({ force: true });
   } catch (cause) {
-    report(errorMessage(cause, 'No se pudo publicar la versión.'));
+    reportError(errorMessage(cause, 'No se pudo publicar la versión.'));
   }
 }
 
@@ -314,7 +314,7 @@ function buildVideoDetails(asset: AssetSummary, file: NonNullable<AssetVersionSu
     addThumbnail.disabled = true;
     try {
       const response = await window.api.freeframe.uploadThumbnail(asset.id, selection);
-      if (!response.ok) { report(response.error || 'No se pudo guardar la miniatura.'); return; }
+      if (!response.ok) { reportError(response.error || 'No se pudo guardar la miniatura.'); return; }
       viewCache.delete(`asset:${asset.id}`);
       forgetCovers(asset.id);
       for (const cachedValue of viewCache.values()) {
@@ -324,7 +324,7 @@ function buildVideoDetails(asset: AssetSummary, file: NonNullable<AssetVersionSu
       }
       await load({ force: true });
     } catch (cause) {
-      report(errorMessage(cause, 'No se pudo guardar la miniatura.'));
+      reportError(errorMessage(cause, 'No se pudo guardar la miniatura.'));
     } finally { addThumbnail.disabled = false; }
   });
   thumbnailChoices.append(addThumbnail, thumbnail);
@@ -345,7 +345,7 @@ function buildVideoDetails(asset: AssetSummary, file: NonNullable<AssetVersionSu
       else choice.addEventListener('click', async () => {
         choice.disabled = true;
         const activated = await window.api.freeframe.activateThumbnail(asset.id, item.id);
-        if (!activated.ok) { choice.disabled = false; report(activated.error); return; }
+        if (!activated.ok) { choice.disabled = false; reportError(activated.error); return; }
         viewCache.delete(`asset:${asset.id}`); forgetCovers(asset.id); await load({ force: true });
       });
       thumbnailChoices.appendChild(choice);
@@ -420,7 +420,7 @@ export async function loadAssetView(generation: number): Promise<void> {
   const { assetResponse, versionsResponse } = responses;
 
   if (!assetResponse.ok) {
-    report(assetResponse.error);
+    reportError(assetResponse.error);
     detailNode.appendChild(emptyState('No se pudo leer el video.'));
     return;
   }
@@ -429,7 +429,6 @@ export async function loadAssetView(generation: number): Promise<void> {
   setCurrentAsset(asset);
   const versions = (versionsResponse.ok && versionsResponse.data) || [];
   viewCache.set(key, { asset, versions });
-  report(`${versions.length} ${versions.length === 1 ? 'versión' : 'versiones'}`);
 
   const selected = previewedVersion(assetId, versions);
   const shownVersion = selected || asset.latest_version || null;

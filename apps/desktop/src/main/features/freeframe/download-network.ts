@@ -1,6 +1,6 @@
 import { open, rm } from 'node:fs/promises';
 import { secureUrl, describeUrl } from './download-playlist';
-import { logWarning, logError } from './download-log';
+import { logInfo, logError } from './download-log';
 
 const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
 class TransferError extends Error {
@@ -42,7 +42,7 @@ async function transfer(url: string, label: string, signal: AbortSignal,
           { recurso: label, direccion: where, intentos: 4 });
         throw new Error('No se pudo descargar un archivo completo. Comprueba la conexión y vuelve a intentar.');
       }
-      logWarning(`Reintentando ${label}.`, error instanceof Error ? error.message : null,
+      logInfo(`Reintentando ${label}.`, error instanceof Error ? error.message : null,
         { recurso: label, direccion: where, intento: attempt + 1 });
       await new Promise<void>((resolve, reject) => {
         const abort = (): void => { clearTimeout(timer); reject(new Error('Descarga cancelada.')); };

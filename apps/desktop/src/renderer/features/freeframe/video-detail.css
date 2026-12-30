@@ -267,8 +267,8 @@
 .detail-save-state.is-saved { color: var(--success); }
 
 @media (max-width: 760px) {
-  .library-toolbar { grid-template-columns: 1fr; }
-  .library-toolbar-controls { grid-column: 1; justify-content: flex-start; }
+  .view-control-caption, .view-control > span:not(.view-control-value) { display: none; }
+  .library-view-controls { margin-left: 6px; }
   .browser-bar { grid-template-columns: minmax(0, 1fr) auto; }
   .browser-actions { overflow-x: auto; }
   .detail-edit-field,

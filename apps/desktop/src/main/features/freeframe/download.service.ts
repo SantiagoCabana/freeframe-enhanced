@@ -6,7 +6,7 @@ import type { ChildProcess } from 'node:child_process';
 import type { DownloadSnapshot, DownloadQuality } from '../../../shared/contracts/downloads.js';
 import { variants, mediaPlaylist, masterUrl, childUrl, describeUrl, DownloadUrlError } from './download-playlist';
 import { fetchPlaylist, fetchSegment } from './download-network';
-import { logInfo, logWarning, logError, logSuccess } from './download-log';
+import { logInfo, logError, logSuccess } from './download-log';
 import { suggestedFileName } from './download-name';
 const api = require('./api');
 const session = require('./session');
@@ -103,7 +103,7 @@ function publish(): void {
 export function cancel(downloadId: string): boolean {
   const job = queue.find((item) => item.id === downloadId);
   if (!job || TERMINAL.has(job.phase)) return false;
-  logWarning('Descarga cancelada por el usuario.', null,
+  logInfo('Descarga cancelada por el usuario.', null,
     { video: job.assetId, etapa: job.phase, avance: `${job.percent}%` });
   const live = running.get(job.id);
   if (!live) {
@@ -164,13 +164,13 @@ export async function start(assetId: string, qualityId: string, name: string): P
   const destination = chosen.filePath.endsWith('.mp4') ? chosen.filePath : `${chosen.filePath}.mp4`;
   // Dos filas no pueden apuntar al mismo archivo: la segunda sobrescribiría a la primera.
   if (queue.some((job) => !TERMINAL.has(job.phase) && job.destination === destination)) {
-    logWarning('Ya hay una descarga en la cola con ese mismo destino.', null, { video: assetId, carpeta: path.dirname(destination) });
+    logInfo('Ya hay una descarga en la cola con ese mismo destino.', null, { video: assetId, carpeta: path.dirname(destination) });
     throw new Error('Ya hay una descarga en la cola que guardará en ese archivo. Elige otro nombre.');
   }
   // Never overwrite an existing file, including one created while the dialog was open.
   try {
     await stat(destination);
-    logWarning('Se eligió un archivo que ya existe y no se reemplaza.', null, { video: assetId, carpeta: path.dirname(destination) });
+    logInfo('Se eligió un archivo que ya existe y no se reemplaza.', null, { video: assetId, carpeta: path.dirname(destination) });
     throw new Error('Elige un nombre nuevo para no reemplazar un archivo existente.');
   } catch (error: unknown) { if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error; }
   try { preferencesRepo.set(LAST_DIRECTORY, path.dirname(destination)); }

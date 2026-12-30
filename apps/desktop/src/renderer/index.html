@@ -179,43 +179,21 @@
                             <div class="browser-location">
                                 <h1 class="view-heading" id="remote-title">Mi biblioteca</h1>
                                 <div class="breadcrumbs" id="remote-breadcrumbs" hidden></div>
+                                <div class="library-view-controls" id="remote-view-controls">
+                                    <span class="library-counts" id="remote-summary" hidden></span>
+                                    <button type="button" class="view-control" id="remote-appearance"
+                                            aria-haspopup="dialog" aria-expanded="false">Apariencia</button>
+                                    <span class="view-control-divider" aria-hidden="true"></span>
+                                    <button type="button" class="view-control" id="remote-sort">Ordenado por</button>
+                                </div>
                             </div>
                             <div class="browser-actions">
                                 <button type="button" class="mini-btn" id="remote-new-project">Proyecto</button>
                                 <button type="button" class="mini-btn" id="remote-new-folder">Carpeta nueva</button>
-                                <button type="button" class="mini-btn" id="remote-upload">Subir</button>
                                 <button type="button" class="mini-btn toolbar-menu-btn" id="remote-folder-menu"
                                         title="Opciones de la carpeta" aria-label="Opciones de la carpeta" hidden></button>
                                 <button type="button" class="mini-btn toolbar-refresh" id="remote-refresh"
                                         title="Actualizar" aria-label="Actualizar"></button>
-                            </div>
-                        </div>
-
-                        <div class="library-toolbar" id="remote-toolbar" hidden>
-                            <p class="panel-summary" id="remote-summary">Cargando…</p>
-                            <div class="library-toolbar-controls" id="remote-toolbar-controls">
-                                <div class="seg" role="group" aria-label="Forma de ver el contenido">
-                                    <button type="button" class="seg-btn is-active" id="remote-view-grid"
-                                            aria-pressed="true" title="Ver en cuadrícula" aria-label="Ver en cuadrícula"></button>
-                                    <button type="button" class="seg-btn" id="remote-view-list"
-                                            aria-pressed="false" title="Ver en lista" aria-label="Ver en lista"></button>
-                                </div>
-                                <label class="field field-inline">
-                                    <span>Mostrar</span>
-                                    <select id="remote-filter">
-                                        <option value="all">Todo</option>
-                                        <option value="folders">Solo carpetas</option>
-                                        <option value="videos">Solo videos</option>
-                                    </select>
-                                </label>
-                                <label class="field field-inline">
-                                    <span>Ordenar</span>
-                                    <select id="remote-sort">
-                                        <option value="modified">Última modificación</option>
-                                        <option value="name">Nombre A–Z</option>
-                                        <option value="recent">Fecha de subida</option>
-                                    </select>
-                                </label>
                             </div>
                         </div>
                     </div>
@@ -225,6 +203,7 @@
                         </div>
                         <div class="detail-view" id="remote-detail" hidden></div>
                         <div class="library-upload-hint" id="remote-upload-hint" hidden></div>
+                        <div class="library-toast" id="remote-toast" role="status" aria-live="polite" hidden></div>
 
                         <!-- El arrastre externo cubre solo el contenido; el árbol lateral
                              permanece visible para poder elegir otra carpeta de destino. -->

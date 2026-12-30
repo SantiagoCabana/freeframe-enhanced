@@ -303,60 +303,201 @@
   color: var(--text-soft);
 }
 
-/* --- Barra de herramientas: vista, filtro y orden --- */
+/* --- Apariencia, orden y contadores en la linea del titulo --- */
 
-.library-toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.library-view-controls {
+  display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: 14px;
+  min-width: 0;
+}
+.library-view-controls[hidden] { display: none; }
+.library-view-controls.is-counts-only .view-control,
+.library-view-controls.is-counts-only .view-control-divider { display: none; }
+
+.library-counts {
+  margin-right: 8px;
+  color: var(--text-soft);
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.library-counts[hidden] { display: none; }
+
+.view-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.view-control .ui-icon { width: 15px; height: 15px; flex-shrink: 0; }
+.view-control:hover:not(:disabled),
+.view-control.is-open {
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+}
+.view-control-caption { color: var(--text-soft); font-weight: 600; }
+.view-control-value { color: var(--text); font-weight: 700; }
+
+.view-control-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--border-strong);
   flex-shrink: 0;
 }
 
-.library-toolbar-controls {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
+.count-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
 }
 
-.library-toolbar .panel-summary { min-width: 0; text-align: left; }
-.library-toolbar .field-inline { gap: 9px; }
-.library-toolbar .field-inline > span { font-size: 0.7rem; }
-.library-toolbar .field-inline select { padding: 5px 8px; font-size: 0.78rem; }
+/* Ventana de Apariencia: se queda abierta mientras se ajusta. */
+.view-popover {
+  position: fixed;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 280px;
+  max-width: calc(100vw - 16px);
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
 
-/* Par de botones que se comportan como un unico control de dos estados. */
-.seg {
+.view-popover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.view-popover-label {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.view-popover-choices {
   display: flex;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
 
-.seg-btn {
+.view-popover-choice {
+  display: inline-grid;
+  place-items: center;
   width: auto;
-  padding: 5px 10px;
+  min-width: 34px;
+  min-height: 28px;
+  padding: 4px 9px;
   border: 0;
   border-radius: 0;
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 0.8rem;
-  line-height: 1.2;
   box-shadow: none;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.2;
 }
-
-.seg-btn + .seg-btn { border-left: 1px solid var(--border-strong); }
-
-.seg-btn:hover:not(:disabled) {
+.view-popover-choice + .view-popover-choice { border-left: 1px solid var(--border-strong); }
+.view-popover-choice .ui-icon { width: 15px; height: 15px; }
+.view-popover-choice:hover:not(:disabled) {
   background: var(--surface-2);
   color: var(--text);
-  transform: none;
   box-shadow: none;
+  transform: none;
 }
-
-.seg-btn.is-active {
+.view-popover-choice.is-active,
+.view-popover-choice.is-active:hover:not(:disabled) {
   background: var(--primary-soft);
   color: var(--primary-hover);
+}
+.view-popover-choice:disabled { opacity: 0.45; cursor: default; }
+
+.view-popover-switch { cursor: pointer; }
+.view-popover-switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.view-popover-toggle {
+  position: relative;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background 0.15s ease;
+}
+.view-popover-toggle::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+.view-popover-switch input:checked + .view-popover-toggle { background: var(--primary); }
+.view-popover-switch input:checked + .view-popover-toggle::after { transform: translateX(15px); }
+.view-popover-switch input:focus-visible + .view-popover-toggle { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* Avisos pasajeros de la biblioteca. */
+.library-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 30;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.8rem;
+  font-weight: 600;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.library-toast[hidden] { display: none; }
+.library-toast.is-error {
+  border-color: var(--error);
+  color: var(--error);
 }
 
 .browser-bar {
@@ -437,7 +578,10 @@
 }
 
 /* El ultimo tramo es donde estas parado: no se puede clicar ni parece link. */
-.crumb.is-current {
+.crumb.is-current,
+.crumb.is-current:disabled {
+  flex-shrink: 1;
+  background: transparent;
   color: var(--text);
   cursor: default;
 }
@@ -509,6 +653,24 @@
 @media (min-width: 2300px) and (min-height: 1000px) {
   .browser-grid:not(.is-list) { grid-template-columns: repeat(auto-fill, 300px); }
 }
+
+/* Tamaños de tarjeta elegidos en Apariencia (M es el tamaño de siempre). */
+.browser-grid.size-small:not(.is-list) { grid-template-columns: repeat(auto-fill, 200px); }
+.browser-grid.size-large:not(.is-list) { grid-template-columns: repeat(auto-fill, 340px); }
+.browser-grid.size-small:not(.is-list) .recent-item { flex-basis: 200px; }
+.browser-grid.size-large:not(.is-list) .recent-item { flex-basis: 340px; }
+
+.browser-grid.titles-2:not(.is-list) .entry-name,
+.browser-grid.titles-3:not(.is-list) .entry-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.browser-grid.titles-2:not(.is-list) .entry-name { -webkit-line-clamp: 2; }
+.browser-grid.titles-3:not(.is-list) .entry-name { -webkit-line-clamp: 3; }
+
+.browser-grid.hide-info:not(.is-list) .entry:not(.entry-skeleton) .entry-info { display: none; }
 
 .browser-grid.is-empty {
   grid-template-columns: 1fr;

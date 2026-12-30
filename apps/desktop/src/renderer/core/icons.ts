@@ -37,7 +37,9 @@ const PATHS = {
   'chevron-right': ['M9 6l6 6-6 6'],
   grid: ['M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
   list: ['M8 6h12M8 12h12M8 18h12', 'M4 6h.01M4 12h.01M4 18h.01'],
-  external: ['M14 4h6v6M20 4l-9 9', 'M18 13v6H5V6h6']
+  external: ['M14 4h6v6M20 4l-9 9', 'M18 13v6H5V6h6'],
+  sliders: ['M4 7h10M18 7h2M4 17h4M12 17h8', 'M16 5v4M10 15v4'],
+  sort: ['M8 5v14M5 8l3-3 3 3', 'M16 19V5M13 16l3 3 3-3']
 } as const;
 
 export type IconName = keyof typeof PATHS;

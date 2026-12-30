@@ -8,7 +8,7 @@ import { closeAllDropdowns, dropdownClosed, type DropdownCloseReason } from '../
 import { askText } from '../../../core/prompt-dialog.js';
 import { expanded, folderTreeReads, folderTreeRevisions, folderTrees, pendingReads, viewCache } from './cache.js';
 import { accountActions, accountAvatar, accountDot, accountMenu, accountText, accountTrigger, barNode, emailInput, loginBtn, loginError, loginScreen, loginServerHint, passwordInput, workspaceNode } from './dom-refs.js';
-import { report } from './actions.js';
+import { reportError } from './actions.js';
 import { load } from './lifecycle.js';
 import { goRoot } from './navigate.js';
 import { account, server, setAccount, setAccountCheckedAt, setCurrentListing, setServer } from './state.js';
@@ -184,12 +184,13 @@ export async function doLogin(event: SubmitEvent): Promise<void> {
 
     // Sin el modulo de ingesta el servidor recodificaria todo, que es
     // justamente lo que se quiere evitar. Conviene saberlo ahora; la pantalla
-    // de acceso ya se cerro, asi que el aviso va al resumen de la biblioteca.
+    // de acceso ya se cerro, asi que el aviso aparece sobre la biblioteca.
     if (!response.data.ingestAvailable) {
-      report(
+      reportError(
         'Conectado, pero el servicio de subida no respondió. ' +
         (response.data.ingestReason || '') +
-        ' Las subidas fallarán hasta que esté disponible.'
+        ' Las subidas fallarán hasta que esté disponible.',
+        { level: 'warning' }
       );
     }
   } finally {

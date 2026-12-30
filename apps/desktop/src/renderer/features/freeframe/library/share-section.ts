@@ -7,7 +7,7 @@ import { clear, el } from '../../../core/dom.js';
 import { icon, labeledIcon } from '../../../core/icons.js';
 import { confirmDialog } from '../../../core/prompt-dialog.js';
 import { pickActiveShare } from '../uploads-model.js';
-import { createShare, report } from './actions.js';
+import { createShare, reportError } from './actions.js';
 import { shareWebUrl } from './urls.js';
 
 // --- Detalle de un video ----------------------------------------------------
@@ -155,14 +155,14 @@ export function buildShareSection(asset: AssetSummary, reload: () => void | Prom
       if (password.value) changes.password = password.value;
       const saved = await window.api.freeframe.updateShare(share.token, changes);
       save.disabled = false;
-      if (!saved.ok) report(saved.error); else await reload();
+      if (!saved.ok) reportError(saved.error); else await reload();
     });
     const remove = el('button', 'mini-btn danger-btn', 'Eliminar enlace'); remove.type = 'button';
     remove.addEventListener('click', async () => {
       const confirmed = await confirmDialog({ title: '¿Eliminar el enlace público?', message: 'El video dejará de estar disponible mediante este enlace. Podrás generar otro manualmente.', confirmLabel: 'Eliminar enlace', danger: true });
       if (!confirmed) return;
       const deleted = await window.api.freeframe.deleteShare(share.token);
-      if (!deleted.ok) report(deleted.error);
+      if (!deleted.ok) reportError(deleted.error);
       else {
         await window.api.preferences.set(`freeframe.shareSuppressed:${asset.id}`, true);
         await reload();

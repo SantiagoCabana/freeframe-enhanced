@@ -4,17 +4,18 @@
 
 import type { ProjectSummary } from '../../../../shared/contracts/index.js';
 import { clear, el, emptyState } from '../../../core/dom.js';
-import { assetActions, folderActions, projectActions, report } from './actions.js';
+import { assetActions, folderActions, projectActions } from './actions.js';
 import { cachedRead, folderCacheKey, itemCountHints, pendingReads, viewCache } from './cache.js';
 import { coverIdentity, stableCover } from './covers.js';
 import { detailNode, gridNode } from './dom-refs.js';
 import { internalDrag } from './drag-drop.js';
+import { reportError, setCounts } from './feedback.js';
 import { assetMeta, buildEntry } from './entries.js';
 import { enterAsset, enterFolder, enterProject } from './navigate.js';
 import { createRecentSection } from './recent.js';
 import { renderTree } from './sidebar-tree.js';
-import { currentFolderId, currentListing, loadGeneration, pendingScrollTop, pendingSelectedEntryId, projectId, projectName, projects, setCurrentListing, setPendingScrollTop, setPendingSelectedEntryId, setProjects, trail, view, viewPrefs } from './state.js';
-import { sortEntries } from './toolbar.js';
+import { currentFolderId, currentListing, loadGeneration, pendingScrollTop, pendingSelectedEntryId, projectId, projectName, projects, setCurrentListing, setPendingScrollTop, setPendingSelectedEntryId, setProjects, trail, view } from './state.js';
+import { applyGridLayout, currentLayout, sortEntries } from './toolbar.js';
 import { renderTrashView } from './trash.js';
 import type { FolderViewData, TrashData } from './types.js';
 
@@ -27,7 +28,7 @@ export function showGrid({ clearContent = false }: { clearContent?: boolean } = 
   gridNode.hidden = false;
   clear(detailNode);
   if (clearContent) clear(gridNode);
-  gridNode.classList.toggle('is-list', viewPrefs.mode === 'list');
+  applyGridLayout();
   gridNode.classList.toggle('is-trash', view === 'trash');
 }
 
@@ -90,7 +91,8 @@ function renderSkeleton(expected: number | undefined): void {
   }
   gridNode.setAttribute('aria-busy', 'true');
   replaceGrid(fragment);
-  report('Cargando…');
+  // El contador de la carpeta anterior ya no corresponde.
+  setCounts(null);
 }
 
 type FolderRead = { folders: Awaited<ReturnType<typeof window.api.freeframe.folders>>; assets: Awaited<ReturnType<typeof window.api.freeframe.assets>> };
@@ -134,7 +136,7 @@ function renderProjectsView(data: ProjectSummary[]): void {
   setProjects(data || []);
   setCurrentListing({ kind: 'projects' });
   renderTree();
-  report(`${projects.length} ${projects.length === 1 ? 'proyecto' : 'proyectos'}`);
+  setCounts(null);
 
   // La barra de recientes se reutiliza mientras siga en pantalla: la raiz se
   // redibuja al llegar la lista fresca de proyectos y no debe perder lo cargado.
@@ -151,10 +153,12 @@ function renderProjectsView(data: ProjectSummary[]): void {
     return;
   }
 
-  fragment.appendChild(el('h2', 'recent-projects-heading', 'Proyectos'));
+  const heading = el('h2', 'recent-projects-heading');
+  const badge = el('span', 'count-badge', String(projects.length));
+  badge.setAttribute('aria-label', `${projects.length} ${projects.length === 1 ? 'proyecto' : 'proyectos'}`);
+  heading.append(el('span', null, 'Mis proyectos'), badge);
+  fragment.appendChild(heading);
 
-  // En la raiz solo hay proyectos: el filtro "solo videos" no aplica y se
-  // ignora en vez de dejar la pantalla vacia sin explicacion.
   for (const project of sortEntries(projects, 'project')) {
     if (typeof project.assetCount === 'number') itemCountHints.set(folderCacheKey(project.id, null), project.assetCount);
     const card = buildEntry({
@@ -186,7 +190,7 @@ export async function loadProjectsView(generation: number, force = false): Promi
   const response = await cachedRead('projects', () => window.api.freeframe.projects(), force);
   if (generation !== loadGeneration) return;
   if (!response || !response.ok) {
-    report((response && response.error) || 'No se pudieron leer los proyectos.');
+    reportError((response && response.error) || 'No se pudieron leer los proyectos.');
     if (!cachedProjects) replaceGrid(emptyState('No se pudieron leer los proyectos.'), true);
     return;
   }
@@ -207,19 +211,20 @@ function renderFolderView(data: FolderViewData): void {
   const allAssets = (data.assets || []).filter((item) => item.asset_type === 'video');
   setCurrentListing({ kind: 'folder', key: folderCacheKey(), folders: allFolders, assets: allAssets });
 
-  const folderList = viewPrefs.filter === 'videos' ? [] : sortEntries(allFolders, 'folder');
-  const assetList = viewPrefs.filter === 'folders' ? [] : sortEntries(allAssets, 'asset');
+  const { filter } = currentLayout();
+  const folderList = filter === 'videos' ? [] : sortEntries(allFolders, 'folder');
+  const assetList = filter === 'folders' ? [] : sortEntries(allAssets, 'asset');
 
   const counts = [
     `${allFolders.length} ${allFolders.length === 1 ? 'carpeta' : 'carpetas'}`,
     `${allAssets.length} ${allAssets.length === 1 ? 'video' : 'videos'}`
   ];
-  if (viewPrefs.filter !== 'all') counts.push('filtrado');
-  report(counts.join(' · '));
+  if (filter !== 'all') counts.push('filtrado');
+  setCounts(counts.join(' · '));
 
   if (!folderList.length && !assetList.length) {
     replaceGrid(emptyState(
-      viewPrefs.filter === 'all'
+      filter === 'all'
         ? 'Esta carpeta está vacía.'
         : 'Nada que mostrar con este filtro.'
     ), true);
@@ -274,7 +279,7 @@ export function renderCurrentListing(): void {
     const cached = viewCache.get('trash:global');
     if (cached && !Array.isArray(cached) && 'projects' in cached) renderTrashView(cached as TrashData);
   } else {
-    gridNode.classList.toggle('is-list', viewPrefs.mode === 'list');
+    applyGridLayout();
   }
 }
 
@@ -298,7 +303,7 @@ export async function loadFolderView(generation: number, force = false): Promise
   }
   if (generation !== loadGeneration) return;
   if (!response.folders.ok || !response.assets.ok) {
-    report(response.folders.error || response.assets.error);
+    reportError(response.folders.error || response.assets.error);
     if (!cachedFolder) replaceGrid(emptyState('No se pudo leer el contenido.'), true);
     return;
   }

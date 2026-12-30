@@ -6,7 +6,8 @@ import type { AssetSummary, FolderSummary, IpcResult } from '../../../../shared/
 import { emptyState } from '../../../core/dom.js';
 import { icon } from '../../../core/icons.js';
 import { confirmDialog } from '../../../core/prompt-dialog.js';
-import { report } from './actions.js';
+import { report, reportError } from './actions.js';
+import { setCounts } from './feedback.js';
 import { cachedRead, invalidateContent, viewCache } from './cache.js';
 import { buildEntry } from './entries.js';
 import { load } from './lifecycle.js';
@@ -23,10 +24,10 @@ export function renderTrashView(data: TrashData): void {
     ...(data.folders || []).map((item) => ({ ...item, kind: 'folder' as const })),
     ...(data.assets || []).map((item) => ({ ...item, kind: 'asset' as const }))
   ];
-  const partial = data.failedProjects.length
-    ? ` · No se pudo consultar: ${data.failedProjects.join(', ')}`
-    : '';
-  report(`${items.length} ${items.length === 1 ? 'elemento' : 'elementos'} en la papelera${partial}`);
+  setCounts(`${items.length} ${items.length === 1 ? 'elemento' : 'elementos'}`);
+  if (data.failedProjects.length) {
+    reportError(`No se pudo consultar la papelera de: ${data.failedProjects.join(', ')}`, { level: 'warning' });
+  }
 
   if (!items.length) {
     replaceGrid(emptyState('La papelera está vacía.'), true);
@@ -41,7 +42,7 @@ export function renderTrashView(data: TrashData): void {
         : item.kind === 'folder'
           ? await window.api.freeframe.restoreFolder(item.id)
           : await window.api.freeframe.restoreAsset(item.id);
-      if (!result.ok) { report(result.error); return; }
+      if (!result.ok) { reportError(result.error); return; }
       if (item.kind !== 'project') await reloadProjectTree(item.trashProjectId);
       setProjects([]);
       invalidateContent();
@@ -108,11 +109,11 @@ function purgedFiles(removed: number, failed: number): string {
 }
 
 async function refreshAfterFailedPurge(error: string | null | undefined): Promise<void> {
-  report(purgeError(error));
+  reportError(purgeError(error));
   if (/not in the trash|not found/i.test(String(error || ''))) {
     invalidateContent('trash:global');
     await load({ force: true });
-    report(purgeError(error));
+    reportError(purgeError(error), { log: false });
   }
 }
 
@@ -257,7 +258,7 @@ export async function loadTrashView(generation: number, force = false): Promise<
   }, force);
   if (generation !== loadGeneration || view !== 'trash') return;
   if (!response.ok) {
-    report(response.error);
+    reportError(response.error);
     if (!cachedTrash) replaceGrid(emptyState('No se pudo leer la papelera.'), true);
     return;
   }

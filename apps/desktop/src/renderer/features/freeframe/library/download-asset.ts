@@ -7,13 +7,14 @@
 
 import type { AssetSummary } from '../../../../shared/contracts/index.js';
 import { alertDialog, askChoice } from '../../../core/prompt-dialog.js';
-import { report } from './actions.js';
+import { report, reportError } from './actions.js';
 
 export async function downloadAsset(asset: AssetSummary): Promise<void> {
   report(`Consultando las calidades de "${asset.name}"…`);
   const response = await window.api.freeframe.downloadQualities(asset.id);
   if (!response.ok) {
-    report(response.error || 'No se pudieron consultar las calidades del video.');
+    // El proceso principal ya dejo el fallo en el registro.
+    reportError(response.error || 'No se pudieron consultar las calidades del video.', { log: false });
     return;
   }
   const available = response.data || [];
