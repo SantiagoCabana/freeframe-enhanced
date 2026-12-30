@@ -291,9 +291,28 @@ assert(remoteView.includes("const key = 'trash:global'")
   && remoteView.includes('window.api.freeframe.deletedProjects()')
   && !remoteView.includes('Elige el proyecto cuya papelera quieres abrir.'),
   'Papelera agrega todos los proyectos sin mostrar selector');
-assert(remoteView.includes("project.role === 'owner'")
+const projectSettingsDialog = fs.readFileSync(path.join(root, 'src/renderer/features/freeframe/project-settings-dialog.ts'), 'utf8');
+const projectMenuBody = remoteView.slice(remoteView.indexOf('export function projectActions('),
+  remoteView.indexOf('async function editProjectSettings('));
+assert(projectMenuBody.includes("label: 'Configuración del proyecto'")
+  && !projectMenuBody.includes('Mover a la papelera')
+  && !projectMenuBody.includes('trashProject('),
+  'el menú del proyecto lleva a su configuración y ya no manda a la papelera directo');
+assert(remoteView.includes('const result = await openProjectSettings(project);')
+  && remoteView.includes('if (result.trash)')
+  && remoteView.includes('await trashProject(project)')
   && remoteView.includes('window.api.freeframe.deleteProject(project.id)'),
-  'solo propietarios pueden mover proyectos a Papelera');
+  'eliminar el proyecto se hace desde su configuración y sigue pidiendo confirmación');
+assert(projectSettingsDialog.includes("const canEdit = loaded.role === 'owner';")
+  && projectSettingsDialog.includes('Solo el dueño del proyecto o un administrador puede cambiar esta configuración.')
+  && ['project-settings-name', 'project-settings-description', 'project-settings-public',
+    'project-settings-poster', 'project-settings-trash', 'project-settings-save']
+    .every((id) => projectSettingsDialog.includes(`'${id}'`) || projectSettingsDialog.includes(`"${id}"`) || projectSettingsDialog.includes(`#${id}`) || projectSettingsDialog.includes(id))
+  && projectSettingsDialog.includes('window.api.freeframe.updateProject(details.id, changes)')
+  && projectSettingsDialog.includes('window.api.freeframe.uploadProjectPoster(details.id, filePath)')
+  && projectSettingsDialog.includes('window.api.freeframe.removeProjectPoster(details.id)')
+  && !/members|share-links|branding/i.test(projectSettingsDialog),
+  'la configuración tiene nombre, descripción, visibilidad, portada y eliminar; sin permisos queda bloqueada');
 assert(remoteView.includes('window.api.freeframe.purgeProject(ownerId)')
   && remoteView.includes('todos sus videos, versiones, miniaturas y archivos de R2'),
   'los proyectos eliminados ofrecen purga irreversible explícita');
@@ -321,18 +340,27 @@ assert(html.includes('id="conversion-profile"')
   && resourceProfile.includes('distributeThreads(cpuBudget, encoderCount)'),
   'Equilibrado se limita al 40% del procesador y reparte un presupuesto global');
 assert(resourceProfile.includes('const TURBO_GPU_SHARE = 0.60')
+  && html.indexOf('value="turbo3"') < html.indexOf('value="turbo"')
   && html.indexOf('value="turbo"') < html.indexOf('value="balanced"')
-  && html.includes('Turbo usa la tarjeta de video'),
-  'Turbo aprovecha la tarjeta de video, es el valor por defecto y lo explica');
-assert(convertView.includes("PROFILE_KEY, 'turbo'")
-  && convertView.includes("response.data === 'balanced' ? 'balanced' : 'turbo'")
+  && html.includes('Turbo · 3 a la vez')
+  && html.includes('Turbo · 1 a la vez')
+  && html.includes('cada uno empieza'),
+  'los tres perfiles se ofrecen con Turbo (3 a la vez) primero y se explica cada uno');
+assert(convertView.includes("PROFILE_KEY, 'turbo3'")
+  && convertView.includes("value === 'balanced' || value === 'turbo' ? value : 'turbo3'")
+  && convertView.includes('a la vez (${state.completed}/${state.total} listos)')
   && convertView.includes('tarjeta de video (${backend.label})'),
-  'Turbo es el default sin revertir la elección guardada, y la fila muestra el motor en uso');
-assert(resourceProfile.includes("const TURBO_RESET_KEY = 'conversion.resourceProfile.turboReset'")
+  'Turbo (3 a la vez) es el default sin revertir la elección guardada, y la fila muestra el motor en uso');
+assert(resourceProfile.includes("const TURBO_RESET_KEY = 'conversion.resourceProfile.turbo3Reset'")
+  && resourceProfile.includes("const PARALLEL_CONVERSIONS")
   && resourceProfile.includes('function applyTurboReset()')
   && mainProcess.includes('applyTurboReset()')
-  && mainProcess.includes('Puedes volver a Equilibrado cuando quieras'),
-  'al estrenar la versión se vuelve a Turbo una sola vez y se avisa en el registro');
+  && mainProcess.includes('Se activó Turbo (3 a la vez)'),
+  'al estrenar la versión se pasa a Turbo (3 a la vez) una sola vez y se avisa en el registro');
+assert(convertBatch.includes('live.size < batchLimit()')
+  && publicationService.includes('converting.size < conversionLimit()')
+  && !publicationService.includes('convertingId'),
+  'el lote y la cola arrancan cada conversión apenas hay lugar, sin esperar a la anterior');
 assert(css.includes('.recent-strip::-webkit-scrollbar { display: none; }')
   && /\.recent-strip \{[^}]*scrollbar-width: none/.test(css)
   && /\.recent-strip \{[^}]*overflow-x: auto/.test(css),
@@ -805,13 +833,17 @@ assert(html.includes('id="activity-resume-all"')
 assert(html.includes('id="update-badge"')
   && html.includes('id="update-badge-text"')
   && html.includes('id="update-badge-open"')
-  && updateBadgeView.includes('Actualización disponible')
+  && updateBadgeView.includes('text.textContent = `v${available}`;')
+  && html.includes('id="update-badge-open">Actualizar</button>')
   && updateBadgeView.includes('window.api.updates.onChanged(paint)')
   && updateBadgeView.includes('window.api.updates.status()')
   && updateBadgeView.includes('window.api.updates.open()')
   && app.includes('updateBadge.init()')
-  && css.includes('.update-badge-text { display:none; }'),
-  'la insignia de actualización vive junto al logo, se refresca sola y esconde su texto en ventanas estrechas');
+  && !/\.update-badge-text\s*\{\s*display:\s*none/.test(css)
+  && !css.includes('.shell-action, .update-badge-text')
+  && css.includes('.update-badge { display:flex; flex:none;')
+  && css.includes('.app-brand > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis;'),
+  'la insignia corta «vX · Actualizar» vive junto al logo, se refresca sola y nunca se encoge: cede el nombre de la marca');
 assert(mainProcess.includes("require('./features/updates/updates.ipc').sendSnapshot()")
   && mainProcess.includes("require('./features/updates/updates.ipc').stop()"),
   'el aviso de versión se empuja al cargar la ventana y su temporizador se detiene al salir');
@@ -876,8 +908,10 @@ assert(remoteView.includes('window.api.freeframe.purgeAsset(assetId)')
 assert(freeframeIpc.includes("ipcMain.handle('ff:purgeAsset'"),
   'el proceso principal expone el borrado definitivo');
 
-// --- Un solo FFmpeg a la vez y techo real de recursos ---
-assert(conversionGate.includes('MAX_ACTIVE = 1')
+// --- Tope de FFmpeg simultáneos según el perfil y techo real de recursos ---
+assert(conversionGate.includes('const MAX_PARALLEL = 3;')
+  && conversionGate.includes('while (active >= maxActive())')
+  && conversionGate.includes('resourceProfile.concurrencyLimit()')
   && convertService.includes("require('./conversion-gate')")
   && convertService.includes('releaseGate = await conversionGate.acquire(')
   && convertService.includes('releaseGate?.()'),

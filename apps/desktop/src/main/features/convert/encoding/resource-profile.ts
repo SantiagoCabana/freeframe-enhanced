@@ -3,7 +3,7 @@
 const os = require('os');
 const preferencesRepo = require('../../../core/db/preferences.repo');
 
-export type ConversionProfile = 'balanced' | 'turbo';
+export type ConversionProfile = 'turbo3' | 'turbo' | 'balanced';
 
 export interface ResourcePlan {
   profile: ConversionProfile;
@@ -16,8 +16,21 @@ export interface ResourcePlan {
 }
 
 const PREFERENCE_KEY = 'conversion.resourceProfile';
-const TURBO_RESET_KEY = 'conversion.resourceProfile.turboReset';
+// La marca de la 1.0.9 era `...turboReset`; esta es nueva para que los equipos
+// que ya la tenian pasen una vez mas, ahora a Turbo (3 a la vez).
+const TURBO_RESET_KEY = 'conversion.resourceProfile.turbo3Reset';
+const DEFAULT_PROFILE: ConversionProfile = 'turbo3';
 const BALANCED_SHARE = 0.40;
+
+/**
+ * Hilos de Turbo (3 a la vez) respecto de los nucleos logicos. Cada conversion
+ * arranca con algo mas que el equipo entero y el sistema reparte entre las
+ * activas: cuando una termina, las otras se aceleran solas sin recalcular nada.
+ */
+const TURBO_PLUS_SHARE = 1.25;
+
+/** Conversiones simultaneas por perfil. Equilibrado sigue de una en una. */
+const PARALLEL_CONVERSIONS: Record<ConversionProfile, number> = { turbo3: 3, turbo: 1, balanced: 1 };
 
 // Con tarjeta de video el cuello de botella no es codificar sino alimentarla:
 // leer, decodificar y entregar frames. El 60 % alcanza de sobra para eso y
@@ -26,31 +39,40 @@ const BALANCED_SHARE = 0.40;
 const TURBO_GPU_SHARE = 0.60;
 
 /**
- * Turbo es el valor por defecto.
+ * Turbo (3 a la vez) es el valor por defecto.
  *
- * Antes era equilibrado porque se sospechaba de los drivers de video. Ya
- * descartado eso, el default deja de castigar a la tarjeta. Quien haya
- * elegido equilibrado conserva su eleccion: la preferencia guardada manda.
+ * Quien haya elegido Turbo (1 a la vez) o Equilibrado conserva su eleccion: la
+ * preferencia guardada manda. Cualquier otro valor cae en el predeterminado.
  */
 function normalizeProfile(value: unknown): ConversionProfile {
-  return value === 'balanced' ? 'balanced' : 'turbo';
+  if (value === 'balanced' || value === 'turbo') return value;
+  return DEFAULT_PROFILE;
 }
 
 function currentProfile(): ConversionProfile {
   try {
-    return normalizeProfile(preferencesRepo.get(PREFERENCE_KEY, 'turbo'));
+    return normalizeProfile(preferencesRepo.get(PREFERENCE_KEY, DEFAULT_PROFILE));
   } catch {
-    return 'turbo';
+    return DEFAULT_PROFILE;
   }
 }
 
+/** Cuantas conversiones pueden correr a la vez con este perfil. */
+function maxConcurrent(profile: ConversionProfile): number {
+  return PARALLEL_CONVERSIONS[profile] ?? 1;
+}
+
+/** Limite vigente: se lee en cada turno, asi un cambio de perfil aplica ya. */
+function concurrencyLimit(): number {
+  return maxConcurrent(currentProfile());
+}
+
 /**
- * Devuelve a turbo UNA sola vez, al estrenar esta version.
+ * Pasa a Turbo (3 a la vez) UNA sola vez, al estrenar esta version.
  *
- * Los equipos que ya venian con equilibrado guardado seguian convirtiendo al
- * 40 % aunque el default sea turbo, y de ahi venian los reportes de lentitud.
- * La marca garantiza que quien elija equilibrado despues conserve su eleccion:
- * esto no vuelve a ejecutarse nunca mas en esa instalacion.
+ * Sin esto, quien ya tenia Turbo o Equilibrado guardado nunca veria convertir
+ * varios videos a la vez. La marca garantiza que quien vuelva a elegir otro
+ * perfil despues conserve su eleccion: esto no se repite en esa instalacion.
  *
  * Nunca lanza: un fallo aca no puede impedir que la app abra.
  */
@@ -61,9 +83,9 @@ function applyTurboReset(): { applied: boolean; previous: ConversionProfile | nu
     }
     const stored = preferencesRepo.get(PREFERENCE_KEY, null);
     const previous = stored === null || stored === undefined ? null : normalizeProfile(stored);
-    if (previous !== 'turbo') preferencesRepo.set(PREFERENCE_KEY, 'turbo');
+    if (previous !== DEFAULT_PROFILE) preferencesRepo.set(PREFERENCE_KEY, DEFAULT_PROFILE);
     preferencesRepo.set(TURBO_RESET_KEY, true);
-    return { applied: previous !== null && previous !== 'turbo', previous };
+    return { applied: previous !== null && previous !== DEFAULT_PROFILE, previous };
   } catch {
     return { applied: false, previous: null };
   }
@@ -106,7 +128,23 @@ function buildResourcePlan(
 ): ResourcePlan {
   const logicalCpus = Math.max(1, Math.floor(total));
 
-  if (profile === 'turbo') {
+  if (profile === 'turbo3' || profile === 'turbo') {
+    if (!accelerated && profile === 'turbo3') {
+      // Turbo+: cada conversion pide un 25 % mas de hilos que nucleos y el
+      // sistema reparte entre las que esten activas. Sin limite por encoder,
+      // tres FFmpeg en automatico multiplicaban los hilos hasta ahogar al
+      // equipo; con el reparto fijo, el total queda acotado y predecible.
+      const cpuBudget = Math.max(1, Math.ceil(logicalCpus * TURBO_PLUS_SHARE));
+      return {
+        profile,
+        logicalCpus,
+        cpuBudget,
+        encoderThreads: distributeThreads(cpuBudget, encoderCount),
+        filterThreads: null,
+        lowPriority: false,
+        accelerated
+      };
+    }
     if (!accelerated) {
       return {
         profile,
@@ -160,9 +198,13 @@ function planForConversion(encoderCount: number, accelerated = false): ResourceP
 module.exports = {
   PREFERENCE_KEY,
   TURBO_RESET_KEY,
+  DEFAULT_PROFILE,
   applyTurboReset,
   BALANCED_SHARE,
   TURBO_GPU_SHARE,
+  TURBO_PLUS_SHARE,
+  maxConcurrent,
+  concurrencyLimit,
   normalizeProfile,
   currentProfile,
   logicalCpuCount,

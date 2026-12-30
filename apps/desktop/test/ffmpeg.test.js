@@ -135,6 +135,22 @@ assert.strictEqual(turbo.lowPriority, false);
 assert.strictEqual(turbo.cpuBudget, 12, 'turbo sin tarjeta usa el procesador completo');
 assert.strictEqual(turbo.filterThreads, null);
 
+// Turbo (3 a la vez): cada conversión pide algo más que los hilos lógicos y
+// el sistema los reparte entre las que corren; al terminar una, las demás
+// aprovechan el lugar sin esperar a nadie.
+const turbo3 = resources.buildResourcePlan('turbo3', 4, 12);
+assert.strictEqual(resources.TURBO_PLUS_SHARE, 1.25);
+assert.strictEqual(turbo3.cpuBudget, 15, 'Turbo+ usa un 25% más de hilos que núcleos lógicos');
+assert.strictEqual(turbo3.encoderThreads.reduce((sum, value) => sum + value, 0), 15);
+assert.strictEqual(turbo3.lowPriority, false);
+assert.strictEqual(turbo3.profile, 'turbo3');
+const turbo3Gpu = resources.buildResourcePlan('turbo3', 0, 20, true);
+assert.strictEqual(turbo3Gpu.cpuBudget, 12, 'con tarjeta conserva el techo de Turbo');
+assert.strictEqual(turbo3Gpu.profile, 'turbo3');
+assert.strictEqual(resources.maxConcurrent('turbo3'), 3, 'Turbo (3 a la vez) admite tres conversiones');
+assert.strictEqual(resources.maxConcurrent('turbo'), 1);
+assert.strictEqual(resources.maxConcurrent('balanced'), 1, 'Equilibrado sigue de uno en uno');
+
 // --- Las tres combinaciones de perfil que pidió el usuario ---
 // "que se aproveche bien la gpu, con modo turbo y el cpu no es necesario que
 // ocupe todo su capacidad": con tarjeta el techo baja al 60%, que alcanza de
@@ -155,11 +171,13 @@ assert.strictEqual(balancedGpu.lowPriority, true, 'Equilibrado sigue cediendo pa
 assert.strictEqual(resources.buildResourcePlan('balanced', 4, 20, false).filterThreads, 1,
   'sin tarjeta el único hilo de filtros sigue protegiendo el presupuesto de x264');
 
-// Turbo es el nuevo valor por defecto, pero una preferencia guardada manda.
-assert.strictEqual(resources.normalizeProfile(undefined), 'turbo', 'quien nunca eligió obtiene Turbo');
+// Turbo (3 a la vez) es el valor por defecto, pero una preferencia guardada manda.
+assert.strictEqual(resources.DEFAULT_PROFILE, 'turbo3');
+assert.strictEqual(resources.normalizeProfile(undefined), 'turbo3', 'quien nunca eligió obtiene Turbo (3 a la vez)');
 assert.strictEqual(resources.normalizeProfile('balanced'), 'balanced', 'la elección guardada se respeta');
-assert.strictEqual(resources.normalizeProfile('turbo'), 'turbo');
-assert.strictEqual(resources.normalizeProfile('cualquier-cosa'), 'turbo');
+assert.strictEqual(resources.normalizeProfile('turbo'), 'turbo', 'Turbo (1 a la vez) se respeta');
+assert.strictEqual(resources.normalizeProfile('turbo3'), 'turbo3');
+assert.strictEqual(resources.normalizeProfile('cualquier-cosa'), 'turbo3');
 
 // --- El regreso a Turbo al estrenar la version ---
 // Los equipos que ya tenian equilibrado guardado seguian al 40% aunque el
@@ -190,13 +208,22 @@ function fakePreferences(initial) {
 }
 
 const PROFILE_KEY = 'conversion.resourceProfile';
-const RESET_KEY = 'conversion.resourceProfile.turboReset';
+const RESET_KEY = 'conversion.resourceProfile.turbo3Reset';
 
 const hadBalanced = fakePreferences({ [PROFILE_KEY]: 'balanced' });
 const firstRun = loadResourceProfile(hadBalanced).applyTurboReset();
 assert.deepStrictEqual(firstRun, { applied: true, previous: 'balanced' },
-  'quien tenia equilibrado guardado vuelve a turbo y se le avisa');
-assert.strictEqual(hadBalanced.values.get(PROFILE_KEY), 'turbo');
+  'quien tenia equilibrado guardado pasa a Turbo (3 a la vez) y se le avisa');
+assert.strictEqual(hadBalanced.values.get(PROFILE_KEY), 'turbo3');
+
+// Quien tenía Turbo (1 a la vez) también pasa una vez al nuevo valor.
+const hadTurbo = fakePreferences({ [PROFILE_KEY]: 'turbo' });
+assert.deepStrictEqual(loadResourceProfile(hadTurbo).applyTurboReset(), { applied: true, previous: 'turbo' });
+assert.strictEqual(hadTurbo.values.get(PROFILE_KEY), 'turbo3');
+hadTurbo.values.set(PROFILE_KEY, 'turbo');
+assert.deepStrictEqual(loadResourceProfile(hadTurbo).applyTurboReset(), { applied: false, previous: null },
+  'si después vuelve a Turbo (1 a la vez), se respeta');
+assert.strictEqual(hadTurbo.values.get(PROFILE_KEY), 'turbo');
 assert.strictEqual(hadBalanced.values.get(RESET_KEY), true, 'la marca impide repetirlo');
 
 // Vuelve a elegir equilibrado despues: su eleccion ya no se toca nunca mas.
@@ -210,13 +237,13 @@ assert.strictEqual(hadBalanced.values.get(PROFILE_KEY), 'balanced',
 const fresh = fakePreferences({});
 const freshRun = loadResourceProfile(fresh).applyTurboReset();
 assert.strictEqual(freshRun.applied, false, 'sin preferencia previa no se avisa de ningun cambio');
-assert.strictEqual(fresh.values.get(PROFILE_KEY), 'turbo');
+assert.strictEqual(fresh.values.get(PROFILE_KEY), 'turbo3');
 assert.strictEqual(fresh.values.get(RESET_KEY), true);
 
-const alreadyTurbo = fakePreferences({ [PROFILE_KEY]: 'turbo' });
+const alreadyTurbo = fakePreferences({ [PROFILE_KEY]: 'turbo3' });
 const turboRun = loadResourceProfile(alreadyTurbo).applyTurboReset();
-assert.deepStrictEqual(turboRun, { applied: false, previous: 'turbo' });
-assert.deepStrictEqual(alreadyTurbo.writes, [RESET_KEY], 'a quien ya estaba en turbo solo se le marca');
+assert.deepStrictEqual(turboRun, { applied: false, previous: 'turbo3' });
+assert.deepStrictEqual(alreadyTurbo.writes, [RESET_KEY], 'a quien ya estaba en Turbo (3 a la vez) solo se le marca');
 
 // Un fallo del almacen de preferencias no puede impedir que la app abra.
 const broken = {
@@ -270,9 +297,20 @@ assert.strictEqual(jobs.cancel('/tmp/Clase.mp4'), true, 'se puede cancelar duran
 assert.strictEqual(jobs.wasCancelled('/tmp/Clase.mp4'), true);
 jobs.unregister('/tmp/Clase.mp4');
 
-// Un solo FFmpeg a la vez, sin excepciones: es la condicion que pidio el
-// usuario y la unica forma de acotar el consumo real de CPU y disco.
-assert.strictEqual(gate.MAX_ACTIVE, 1, 'solo se procesa un video por vez');
+// El portero deja entrar lo que diga el perfil, nunca más de tres.
+assert.strictEqual(gate.MAX_PARALLEL, 3);
+const realLimit = resources.concurrencyLimit;
+let profileLimit = 1;
+resources.concurrencyLimit = () => profileLimit;
+assert.strictEqual(gate.maxActive(), 1, 'Turbo (1 a la vez) y Equilibrado: un video por vez');
+profileLimit = 3;
+assert.strictEqual(gate.maxActive(), 3, 'Turbo (3 a la vez): tres videos');
+profileLimit = 9;
+assert.strictEqual(gate.maxActive(), 3, 'nunca más de tres, aunque el perfil pida más');
+resources.concurrencyLimit = () => { throw new Error('sin preferencias'); };
+assert.strictEqual(gate.maxActive(), 1, 'si no se puede leer el perfil, se va a lo seguro');
+profileLimit = 1;
+resources.concurrencyLimit = () => profileLimit;
 assert.strictEqual(gate.MEMORY_RESERVE_SHARE, 0.30);
 const GIB = 1024 * 1024 * 1024;
 // El equipo del usuario reporta 33257584 KiB (~31,7 GiB): el 30% deja cerca de
@@ -320,6 +358,22 @@ async function main() {
   releaseBusy();
   await assert.rejects(rejected, /cancelada/i, 'una conversión cancelada no toma el turno');
   assert.strictEqual(gate.activeCount(), 0, 'el turno queda libre tras la cancelación');
+
+  // Turbo (3 a la vez): tres entran al instante y la cuarta espera su lugar.
+  profileLimit = 3;
+  const three = [];
+  for (let i = 0; i < 3; i += 1) three.push(await gate.acquire({ label: `v${i}.mp4` }));
+  assert.strictEqual(gate.activeCount(), 3, 'las tres primeras empiezan sin esperar');
+  let fourthStarted = false;
+  const fourth = gate.acquire({ label: 'v3.mp4' }).then((release) => { fourthStarted = true; return release; });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.strictEqual(fourthStarted, false, 'la cuarta espera su lugar');
+  three[1]();
+  const releaseFourth = await fourth;
+  assert.strictEqual(gate.activeCount(), 3, 'al terminar una, entra la que esperaba');
+  three[0](); three[2](); releaseFourth();
+  assert.strictEqual(gate.activeCount(), 0);
+  resources.concurrencyLimit = realLimit;
 
   const hashA = storage.getVideoOutputDir('/tmp/Clase.mp4', 'a'.repeat(64));
   const hashB = storage.getVideoOutputDir('/tmp/Clase.mp4', 'b'.repeat(64));

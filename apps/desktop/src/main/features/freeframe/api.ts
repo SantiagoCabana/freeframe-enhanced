@@ -30,6 +30,11 @@ type JsonRecord = Record<string, unknown>;
 interface AuthedOptions {
   method?: HttpMethod;
   body?: unknown;
+  /**
+   * Cuerpo multipart. Es una funcion porque un FormData con archivo no se
+   * puede reenviar: si el token vencio, el reintento arma uno nuevo.
+   */
+  form?: () => FormData;
   timeoutMs?: number;
   target?: TargetService;
 }
@@ -299,7 +304,7 @@ async function refresh(baseUrl: string, refreshToken: string) {
  */
 async function authed(
   pathname: string,
-  { method = 'GET', body = null, timeoutMs, target = 'api' }: AuthedOptions = {},
+  { method = 'GET', body = null, form, timeoutMs, target = 'api' }: AuthedOptions = {},
   retried = false
 ): Promise<unknown> {
   const current = session.get();
@@ -312,7 +317,10 @@ async function authed(
   const headers: Record<string, string> = { Authorization: `Bearer ${current.accessToken}` };
   const options: RequestInit = { method, headers };
 
-  if (body !== null) {
+  if (form) {
+    // Sin Content-Type: fetch lo arma con el limite del multipart.
+    options.body = form();
+  } else if (body !== null) {
     headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(body);
   }
@@ -325,6 +333,7 @@ async function authed(
     return authed(pathname, {
       method,
       body,
+      ...(form ? { form } : {}),
       target,
       ...(timeoutMs === undefined ? {} : { timeoutMs })
     }, true);
@@ -367,6 +376,76 @@ function createProject(name: string, projectType = 'team') {
 
 function deleteProject(projectId: string) {
   return authed(`/projects/${projectId}`, { method: 'DELETE' });
+}
+
+/** Formatos de portada que acepta el servidor (igual que la web). */
+const POSTER_TYPES: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif'
+};
+const MAX_POSTER_BYTES = 10 * 1024 * 1024;
+
+interface ProjectChanges {
+  name?: string;
+  description?: string | null;
+  isPublic?: boolean;
+}
+
+function toProjectDetails(value: unknown) {
+  const row = record(value, 'proyecto');
+  return {
+    id: requiredString(row.id, 'project.id'),
+    name: requiredString(row.name, 'project.name'),
+    description: typeof row.description === 'string' ? row.description : null,
+    isPublic: row.is_public === true,
+    posterUrl: typeof row.poster_url === 'string' && /^https?:\/\//i.test(row.poster_url) ? row.poster_url : null,
+    role: typeof row.role === 'string' ? row.role : null,
+    assetCount: optionalNumber(row.asset_count) ?? 0,
+    storageBytes: optionalNumber(row.storage_bytes) ?? 0,
+    memberCount: optionalNumber(row.member_count) ?? 0
+  };
+}
+
+async function getProject(projectId: string) {
+  return toProjectDetails(await authed(`/projects/${projectId}`));
+}
+
+async function updateProject(projectId: string, changes: ProjectChanges) {
+  const body: JsonRecord = {};
+  if (changes.name !== undefined) body.name = changes.name;
+  if (changes.description !== undefined) body.description = changes.description || null;
+  if (changes.isPublic !== undefined) body.is_public = changes.isPublic;
+  return toProjectDetails(await authed(`/projects/${projectId}`, { method: 'PATCH', body }));
+}
+
+/**
+ * Sube la portada del proyecto. El archivo se valida aca (formato y peso)
+ * para no mandar 10 MB y recibir un rechazo.
+ */
+async function uploadProjectPoster(projectId: string, filePath: string) {
+  const fs = require('fs');
+  const path = require('path');
+  const extension = path.extname(filePath).toLowerCase();
+  const type = POSTER_TYPES[extension];
+  if (!type) throw new ApiError('La portada debe ser JPG, PNG, WebP o GIF.', 400, null);
+  const stats = fs.statSync(filePath);
+  if (stats.size > MAX_POSTER_BYTES) throw new ApiError('La portada debe pesar menos de 10 MB.', 400, null);
+  const data = fs.readFileSync(filePath);
+  const name = `portada${extension}`;
+  const form = () => {
+    const payload = new FormData();
+    payload.append('file', new Blob([data], { type }), name);
+    return payload;
+  };
+  return toProjectDetails(await authed(`/projects/${projectId}/poster`, { method: 'POST', form, timeoutMs: 120_000 }));
+}
+
+async function removeProjectPoster(projectId: string) {
+  await authed(`/projects/${projectId}/poster`, { method: 'DELETE' });
+  return { removed: true as const };
 }
 
 async function listDeletedProjects() {
@@ -871,6 +950,10 @@ module.exports = {
   listProjects,
   createProject,
   deleteProject,
+  getProject,
+  updateProject,
+  uploadProjectPoster,
+  removeProjectPoster,
   listDeletedProjects,
   restoreProject,
   listAssets,

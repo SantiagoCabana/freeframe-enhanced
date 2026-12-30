@@ -44,6 +44,28 @@ function register(): void {
     await api.deleteProject(projectId);
     return { deleted: true };
   }));
+  ipcMain.handle('ff:project', (_event: IpcMainInvokeEvent, projectId: string) =>
+    guard(async () => api.getProject(projectId)));
+  ipcMain.handle('ff:updateProject', (_event: IpcMainInvokeEvent, { projectId, changes }: { projectId: string; changes: { name?: unknown; description?: unknown; isPublic?: unknown } }) =>
+    guard(async () => {
+      const clean: { name?: string; description?: string | null; isPublic?: boolean } = {};
+      if (changes?.name !== undefined) {
+        const name = typeof changes.name === 'string' ? changes.name.trim() : '';
+        if (!name || name.length > 255) throw new Error('El nombre del proyecto no puede quedar vacío.');
+        clean.name = name;
+      }
+      if (changes?.description !== undefined) {
+        const text = typeof changes.description === 'string' ? changes.description.trim() : '';
+        if (text.length > 2000) throw new Error('La descripción es demasiado larga.');
+        clean.description = text || null;
+      }
+      if (typeof changes?.isPublic === 'boolean') clean.isPublic = changes.isPublic;
+      return api.updateProject(projectId, clean);
+    }));
+  ipcMain.handle('ff:uploadProjectPoster', (_event: IpcMainInvokeEvent, { projectId, filePath }: { projectId: string; filePath: string }) =>
+    guard(async () => api.uploadProjectPoster(projectId, filePath)));
+  ipcMain.handle('ff:removeProjectPoster', (_event: IpcMainInvokeEvent, projectId: string) =>
+    guard(async () => api.removeProjectPoster(projectId)));
   ipcMain.handle('ff:deletedProjects', () => guard(async () => api.listDeletedProjects(), []));
   ipcMain.handle('ff:restoreProject', (_event: IpcMainInvokeEvent, projectId: string) =>
     guard(async () => api.restoreProject(projectId)));

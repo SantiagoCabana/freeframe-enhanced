@@ -18,6 +18,7 @@
 const { BrowserWindow } = require('electron');
 
 const { convertFile } = require('./convert.service');
+const resourceProfile = require('./encoding/resource-profile');
 import type {
   ConversionBatchEvent,
   ConversionBatchFile,
@@ -69,33 +70,65 @@ function statusFor(result: ConvertResult): ConversionBatchFileStatus {
   return result.cancelled ? 'cancelled' : 'error';
 }
 
+/**
+ * Cuántos archivos del lote se convierten a la vez. Lo decide el perfil
+ * ("Turbo (3 a la vez)" = 3); el portero de conversiones aplica además el
+ * mismo tope, así que el lote y la cola de publicaciones nunca lo superan
+ * entre los dos.
+ */
+function batchLimit(): number {
+  try {
+    const limit = Number(resourceProfile.concurrencyLimit());
+    return Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/** El primer archivo que se está convirtiendo, para el "Procesando ..." de la UI. */
+function firstConverting(): string | null {
+  return entries.find((entry) => entry.status === 'converting')?.file ?? null;
+}
+
+async function convertEntry(entry: BatchEntry): Promise<void> {
+  entry.status = 'converting';
+  current = firstConverting();
+  broadcast('file-start', entry.file, null);
+
+  let result: ConvertResult;
+  try {
+    result = await convertFile(entry.file);
+  } catch (error) {
+    result = { success: false, error: error instanceof Error ? error.message : String(error) };
+  }
+
+  entry.result = result;
+  entry.status = statusFor(result);
+  current = firstConverting();
+  broadcast('file-done', entry.file, result);
+}
+
 async function run(): Promise<void> {
   broadcast('start', null, null);
+  const live = new Set<Promise<void>>();
   try {
-    for (const entry of entries) {
+    for (;;) {
       if (cancelledAll) {
-        if (entry.status === 'pending') entry.status = 'cancelled';
-        continue;
+        for (const entry of entries) {
+          if (entry.status === 'pending') entry.status = 'cancelled';
+        }
       }
-      // Cancelar un archivo todavia en espera no tiene proceso que matar: solo
-      // se marca, y el bucle lo saltea cuando le toca.
-      if (entry.status !== 'pending') continue;
-
-      entry.status = 'converting';
-      current = entry.file;
-      broadcast('file-start', entry.file, null);
-
-      let result: ConvertResult;
-      try {
-        result = await convertFile(entry.file);
-      } catch (error) {
-        result = { success: false, error: error instanceof Error ? error.message : String(error) };
+      // Cada archivo empieza apenas hay lugar: no espera a que termine el
+      // anterior. Cancelar uno todavía en espera no tiene proceso que matar:
+      // solo se marca y aquí se salta.
+      while (!cancelledAll && live.size < batchLimit()) {
+        const next = entries.find((entry) => entry.status === 'pending');
+        if (!next) break;
+        const task: Promise<void> = convertEntry(next).finally(() => { live.delete(task); });
+        live.add(task);
       }
-
-      entry.result = result;
-      entry.status = statusFor(result);
-      current = null;
-      broadcast('file-done', entry.file, result);
+      if (!live.size) break;
+      await Promise.race(live);
     }
   } finally {
     running = false;

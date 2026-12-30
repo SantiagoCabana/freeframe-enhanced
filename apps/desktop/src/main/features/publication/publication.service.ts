@@ -6,7 +6,7 @@ const path = require('path');
 const repo = require('../../core/db/publication-jobs.repo');
 const conversionJobs = require('../../core/conversion-jobs');
 const freeframeService = require('../freeframe/freeframe.service');
-const { convertFile, isReadableSource, findUsableConversion } = require('../convert/convert.service');
+const { convertFile, isReadableSource, findUsableConversion, conversionLimit } = require('../convert/convert.service');
 const uploadReport = require('./upload-report');
 const jobHeartbeat = require('./job-heartbeat');
 const { createUploadEta } = require('./upload-eta');
@@ -124,10 +124,10 @@ function resolveVideoId(job: PublicationJobSnapshot): number | null {
 }
 
 /**
- * Subidas que corren a la vez. La conversion sigue siendo de a una (la puerta
- * de conversion lo garantiza), pero mientras convierte el siguiente video los
- * anteriores ya pueden ir subiendo: antes la cola entera esperaba a que cada
- * video terminara de subir para empezar a convertir el proximo.
+ * Subidas que corren a la vez. Las conversiones van aparte, con el tope del
+ * perfil (hasta tres en "Turbo (3 a la vez)"): mientras unos videos convierten
+ * los anteriores ya pueden ir subiendo, y cada video nuevo empieza a
+ * convertir apenas hay lugar, sin esperar a que termine el anterior.
  */
 const MAX_UPLOADS = 3;
 
@@ -135,8 +135,8 @@ const MAX_UPLOADS = 3;
 const inFlight = new Map<string, Promise<void>>();
 /** Trabajos subiendo ahora mismo (como mucho MAX_UPLOADS), con su video. */
 const uploading = new Map<string, number>();
-/** Trabajo convirtiendo ahora mismo, si lo hay. */
-let convertingId: string | null = null;
+/** Trabajos convirtiendo ahora mismo (como mucho el tope del perfil). */
+const converting = new Set<string>();
 /** Renglones del informe ya abiertos en esta pasada: no se suma otro intento. */
 const reportOpened = new Set<string>();
 /** Trabajos que convirtieron en esta pasada: su subida no es "sin conversion". */
@@ -295,8 +295,8 @@ function track(id: string, stage: () => Promise<void>, release: () => void): voi
 /**
  * Reparte los trabajos en cola entre la conversion y las subidas.
  *
- * Recorre la cola en orden y arranca todo lo que tenga cupo: el primer video
- * por convertir si la conversion esta libre, y los que ya tienen su video
+ * Recorre la cola en orden y arranca todo lo que tenga cupo: los videos por
+ * convertir mientras quede lugar segun el perfil, y los que ya tienen su video
  * listo mientras queden cupos de subida. Se llama cada vez que algo cambia
  * (un trabajo nuevo, uno que termina, uno que se reanuda).
  */
@@ -318,9 +318,9 @@ function pump(): void {
       // Sin origen y sin conversion previa no hay nada que esperar: falla ya,
       // sin ocupar el turno de conversion.
       track(job.id, () => convertStage(job), () => undefined);
-    } else if (!convertingId) {
-      convertingId = job.id;
-      track(job.id, () => convertStage(job), () => { convertingId = null; });
+    } else if (converting.size < conversionLimit()) {
+      converting.add(job.id);
+      track(job.id, () => convertStage(job), () => { converting.delete(job.id); });
     }
   }
   // `processing` resuelve cuando ya no queda nada en curso: el cierre de la

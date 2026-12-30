@@ -117,6 +117,66 @@ async function run() {
   await assert.rejects(api.getAssetStream('asset-1'), /falta stream\.url/,
     'rechaza una respuesta de reproducción incompatible');
 
+  // --- Configuración del proyecto -------------------------------------------
+  const projectBody = {
+    id: 'p1', name: 'Clases', description: 'Cursos 2027', is_public: false,
+    poster_url: 'https://r2.example/poster.jpg?sig=1', role: 'owner',
+    asset_count: 4, storage_bytes: 100, member_count: 2
+  };
+  const projectDetails = {
+    id: 'p1', name: 'Clases', description: 'Cursos 2027', isPublic: false,
+    posterUrl: 'https://r2.example/poster.jpg?sig=1', role: 'owner',
+    assetCount: 4, storageBytes: 100, memberCount: 2
+  };
+  global.fetch = async (url) => {
+    assert(String(url).endsWith('/projects/p1'));
+    return response(200, projectBody);
+  };
+  assert.deepStrictEqual(await api.getProject('p1'), projectDetails);
+
+  let patched = null;
+  global.fetch = async (url, options) => {
+    patched = { url: String(url), method: options.method, body: JSON.parse(options.body) };
+    return response(200, { ...projectBody, name: 'Clases 2027', description: null, is_public: true });
+  };
+  const updated = await api.updateProject('p1', { name: 'Clases 2027', description: '', isPublic: true });
+  assert.deepStrictEqual(patched, {
+    url: 'https://api.example/projects/p1', method: 'PATCH',
+    body: { name: 'Clases 2027', description: null, is_public: true }
+  }, 'una descripción vacía se borra en el servidor');
+  assert.strictEqual(updated.name, 'Clases 2027');
+  assert.strictEqual(updated.isPublic, true);
+
+  global.fetch = async () => response(200, { ...projectBody, poster_url: 'javascript:alert(1)' });
+  assert.strictEqual((await api.getProject('p1')).posterUrl, null, 'una portada con dirección rara no se muestra');
+
+  const posterDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-poster-'));
+  const posterPath = path.join(posterDir, 'portada.png');
+  fs.writeFileSync(posterPath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  let posted = null;
+  global.fetch = async (url, options) => {
+    posted = { url: String(url), method: options.method, form: options.body, type: options.headers['Content-Type'] };
+    return response(200, projectBody);
+  };
+  await api.uploadProjectPoster('p1', posterPath);
+  assert.strictEqual(posted.url, 'https://api.example/projects/p1/poster');
+  assert.strictEqual(posted.method, 'POST');
+  assert.strictEqual(posted.type, undefined, 'el navegador de Node pone el límite del multipart');
+  const sentFile = posted.form.get('file');
+  assert.strictEqual(sentFile.type, 'image/png');
+  assert.strictEqual(sentFile.size, 4);
+
+  fs.writeFileSync(path.join(posterDir, 'portada.bmp'), Buffer.from([1]));
+  await assert.rejects(api.uploadProjectPoster('p1', path.join(posterDir, 'portada.bmp')), /JPG, PNG, WebP o GIF/);
+  fs.rmSync(posterDir, { recursive: true, force: true });
+
+  global.fetch = async (url, options) => {
+    assert.strictEqual(String(url), 'https://api.example/projects/p1/poster');
+    assert.strictEqual(options.method, 'DELETE');
+    return { ok: true, status: 204, text: async () => '', json: async () => null };
+  };
+  assert.deepStrictEqual(await api.removeProjectPoster('p1'), { removed: true });
+
   global.fetch = async (url, options) => {
     assert.strictEqual(String(url), 'https://ingest.example/hls-ingest/search?q=Clase%20web');
     assert.strictEqual(options.headers.Authorization, 'Bearer renewed');

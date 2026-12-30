@@ -103,7 +103,7 @@ export interface MediaProbeInfo {
   error?: string;
 }
 
-export type ConversionResourceProfile = 'balanced' | 'turbo';
+export type ConversionResourceProfile = 'turbo3' | 'turbo' | 'balanced';
 
 export interface ConversionProbe {
   file: string;

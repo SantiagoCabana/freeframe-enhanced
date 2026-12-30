@@ -320,8 +320,12 @@ function applyBatch(event: ConversionBatchEvent): void {
     if (state.total > 0) {
       globalProgressFill.style.width = `${(state.completed / state.total) * 100}%`;
     }
+    const busy = state.files.filter((item) => item.status === 'converting');
     const current = state.current ? findFile(state.current) : null;
-    if (current) {
+    if (busy.length > 1) {
+      globalStatusText.textContent =
+        `Procesando ${busy.length} a la vez (${state.completed}/${state.total} listos)`;
+    } else if (current) {
       globalStatusText.textContent =
         `Procesando (${Math.min(state.completed + 1, state.total)}/${state.total}): ${current.name}`;
     }
@@ -399,17 +403,20 @@ function finishConversion({ successCount, errorCount, cancelledCount }: {
 
 // --- Inicializacion ---
 
+function normalizeProfile(value: unknown): ConversionResourceProfile {
+  return value === 'balanced' || value === 'turbo' ? value : 'turbo3';
+}
+
 export function init({ onConverted }: { onConverted?: () => void } = {}): void {
   if (typeof onConverted === 'function') onConversionDone = onConverted;
 
-  // Turbo es el valor por defecto: aprovecha la tarjeta de video. Solo se
-  // muestra Equilibrado si el usuario lo eligió alguna vez, para no revertir
-  // su decisión al actualizar la aplicación.
-  void window.api.preferences.get<ConversionResourceProfile>(PROFILE_KEY, 'turbo').then((response) => {
-    profileSelect.value = response.ok && response.data === 'balanced' ? 'balanced' : 'turbo';
+  // "Turbo (3 a la vez)" es el valor por defecto. Los otros perfiles solo se
+  // muestran si el usuario los eligió, para no revertir su decisión.
+  void window.api.preferences.get<ConversionResourceProfile>(PROFILE_KEY, 'turbo3').then((response) => {
+    profileSelect.value = normalizeProfile(response.ok ? response.data : null);
   });
   profileSelect.addEventListener('change', () => {
-    const profile: ConversionResourceProfile = profileSelect.value === 'balanced' ? 'balanced' : 'turbo';
+    const profile = normalizeProfile(profileSelect.value);
     profileSelect.value = profile;
     void window.api.preferences.set(PROFILE_KEY, profile);
   });

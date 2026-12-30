@@ -1,6 +1,7 @@
 'use strict';
 
 const activityLog = require('../../core/activity-log');
+const resourceProfile = require('./encoding/resource-profile');
 
 /**
  * Portero único de las conversiones.
@@ -12,7 +13,9 @@ const activityLog = require('../../core/activity-log');
  * presión de disco se duplicaba.
  *
  * Este módulo es el único punto por el que se entra a convertir, de modo que
- * la garantía "un video a la vez" no depende de que cada cola se porte bien.
+ * el límite de conversiones simultáneas no depende de que cada cola se porte
+ * bien. El límite lo fija el perfil elegido: "Turbo (3 a la vez)" deja entrar
+ * hasta tres y los otros perfiles, una sola.
  *
  * Ademas reserva memoria para el resto del sistema: si el equipo ya está
  * ajustado, la conversión espera su turno en vez de empujar al sistema contra
@@ -36,8 +39,22 @@ export interface GateOptions {
   isCancelled?: () => boolean;
 }
 
-/** Una sola conversión activa en todo el proceso. No es configurable. */
-const MAX_ACTIVE = 1;
+/** Tope absoluto de conversiones a la vez, sea cual sea el perfil. */
+const MAX_PARALLEL = 3;
+
+/**
+ * Cuántas conversiones pueden correr ahora. Se lee en cada turno, así que
+ * cambiar de perfil afecta a lo que viene después sin cortar lo que ya corre.
+ */
+function maxActive(): number {
+  try {
+    const limit = Number(resourceProfile.concurrencyLimit());
+    if (!Number.isFinite(limit) || limit < 1) return 1;
+    return Math.min(MAX_PARALLEL, Math.floor(limit));
+  } catch {
+    return 1;
+  }
+}
 
 /**
  * Memoria que se le deja al sistema. En un equipo de 33 GB son 10 GB, que es
@@ -85,8 +102,17 @@ function formatGiB(bytes: number): string {
 
 function releaseSlot(): void {
   if (active > 0) active -= 1;
-  const next = waiters.shift();
-  if (next) next();
+  wakeWaiters();
+}
+
+/** Despierta a tantos en espera como lugares libres haya. */
+function wakeWaiters(): void {
+  let free = maxActive() - active;
+  while (free > 0 && waiters.length > 0) {
+    const next = waiters.shift();
+    if (next) next();
+    free -= 1;
+  }
 }
 
 /**
@@ -121,7 +147,7 @@ async function waitForMemory(options: GateOptions): Promise<boolean> {
  */
 async function acquire(options: GateOptions = {}): Promise<() => void> {
   let announcedSlot = false;
-  while (active >= MAX_ACTIVE) {
+  while (active >= maxActive()) {
     if (options.isCancelled?.()) throw new Error('Conversión cancelada.');
     if (!announcedSlot) {
       announcedSlot = true;
@@ -162,7 +188,9 @@ function waitingCount(): number {
 }
 
 module.exports = {
-  MAX_ACTIVE,
+  MAX_PARALLEL,
+  maxActive,
+  wakeWaiters,
   MEMORY_RESERVE_SHARE,
   MEMORY_RESERVE_MAX_BYTES,
   MEMORY_RESERVE_MIN_BYTES,

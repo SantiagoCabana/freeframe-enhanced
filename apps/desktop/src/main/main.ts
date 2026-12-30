@@ -103,12 +103,12 @@ app.whenReady().then(() => {
     if (interrupted > 0) console.log(`[db] ${interrupted} conversión(es) interrumpida(s) marcadas como fallidas`);
     const recoveredJobs = require('./features/publication/publication.ipc').recover();
     if (recoveredJobs > 0) console.log(`[db] ${recoveredJobs} publicación(es) detenidas al recuperar la cola durable`);
-    // Una sola vez por instalación: los equipos que arrastraban "equilibrado"
-    // convertían al 40 % del procesador aunque turbo ya sea el valor por
-    // defecto. Después de esto, elegir equilibrado vuelve a respetarse.
+    // Una sola vez por instalación: todos pasan a "Turbo (3 a la vez)", que
+    // es el nuevo valor por defecto. Después de esto, elegir otro perfil
+    // vuelve a respetarse.
     const turboReset = require('./features/convert/encoding/resource-profile').applyTurboReset();
     if (turboReset.applied) {
-      activityLog.info('Conversión', 'Se activó el modo Turbo. Puedes volver a Equilibrado cuando quieras.');
+      activityLog.info('Conversión', 'Se activó Turbo (3 a la vez): ahora se convierten hasta tres videos al mismo tiempo. Puedes cambiarlo en Convertir → Uso del equipo.');
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

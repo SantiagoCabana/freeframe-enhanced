@@ -8,6 +8,7 @@ import { askChoice, askText, confirmDialog } from '../../../core/prompt-dialog.j
 import { enqueueFile, enqueueVideo, type PublicationTicket } from '../../../core/publication-queue.js';
 import { findPublishedFile, fingerprintFile, rememberPublishedFile } from '../../../core/published-fingerprints.js';
 import { openLocationPicker } from '../location-picker.js';
+import { openProjectSettings } from '../project-settings-dialog.js';
 import { openShareDialog } from '../share-dialog.js';
 import type { Favorite } from '../uploads-model.js';
 import { folderTrees, invalidateContent, invalidateProjectContent } from './cache.js';
@@ -17,7 +18,7 @@ import { load } from './lifecycle.js';
 import { enterAsset, goRoot, goToCrumb, jumpToFolder } from './navigate.js';
 import { editFolderStyle, isFavorite, toggleFavorite } from './preferences.js';
 import { ensureFolderTree, findFolderPath, reloadProjectTree } from './sidebar-tree.js';
-import { currentAsset, currentFolderId, projectId, projectName, projects, setProjects, trail, view } from './state.js';
+import { currentAsset, currentFolderId, projectId, projectName, projects, setProjectName, setProjects, trail, view } from './state.js';
 import type { MenuAction, MenuEntry } from './types.js';
 import { assetWebUrl } from './urls.js';
 
@@ -323,18 +324,30 @@ export function folderActions(folder: FolderSummary): MenuEntry[] {
   ];
 }
 
+// Eliminar el proyecto vive dentro de su configuracion: un clic suelto en el
+// menu ya no basta para mandar a la papelera un proyecto entero.
 export function projectActions(project: ProjectSummary): MenuEntry[] {
-  const actions: MenuEntry[] = [
+  return [
     { label: 'Compartir proyecto', icon: 'link', run: () => createShare('project', project.id, project.name) },
-    { label: 'Estilo de carpeta', icon: 'palette', run: () => editFolderStyle(project) }
+    { label: 'Estilo de carpeta', icon: 'palette', run: () => editFolderStyle(project) },
+    { separator: true },
+    { label: 'Configuración del proyecto', icon: 'edit', run: () => editProjectSettings(project) }
   ];
-  if (project.role === 'owner') {
-    actions.push(
-      { separator: true },
-      { label: 'Mover a la papelera', icon: 'trash', danger: true, run: () => trashProject(project) }
-    );
+}
+
+async function editProjectSettings(project: ProjectSummary): Promise<void> {
+  const result = await openProjectSettings(project);
+  if (result.trash) {
+    await trashProject(project);
+    return;
   }
-  return actions;
+  const details = result.details;
+  if (!details) return;
+  setProjects(projects.map((item) => (item.id === project.id ? { ...item, name: details.name } : item)));
+  if (projectId === project.id) setProjectName(details.name);
+  invalidateProjectContent(project.id);
+  await load({ force: true });
+  report(`Se guardó la configuración de ${details.name}.`);
 }
 
 async function trashProject(project: ProjectSummary): Promise<void> {

@@ -5,7 +5,7 @@
 import type { ActivityEntry, ActivityEntryInput } from './activity.js';
 import type { IpcResult, VideoId } from './common.js';
 import type { ConversionBatchEvent, ConversionBatchState, ConversionJobSnapshot, ConversionProbe, ConversionProgress, ConversionWaiting, ConvertResult } from './convert.js';
-import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameServer, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectSummary, RecentVideoSummary, ServerConfigResult, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
+import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameServer, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectChanges, ProjectDetails, ProjectSummary, RecentVideoSummary, ServerConfigResult, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
 import type { PublicationJobInput, PublicationJobSnapshot } from './publication.js';
 import type { AssetPurgeResult, FolderPurgeResult, ProjectPurgeResult } from './purge.js';
 import type { ShareOptions, ShareSummary, ShareTargetType } from './shares.js';
@@ -94,6 +94,10 @@ export interface FreeFrameApi {
   projects(): Promise<IpcResult<ProjectSummary[]>>;
   createProject(name: string, projectType?: string): Promise<IpcResult<ProjectSummary>>;
   deleteProject(projectId: string): Promise<IpcResult<{ deleted: true }>>;
+  project(projectId: string): Promise<IpcResult<ProjectDetails>>;
+  updateProject(projectId: string, changes: ProjectChanges): Promise<IpcResult<ProjectDetails>>;
+  uploadProjectPoster(projectId: string, filePath: string): Promise<IpcResult<ProjectDetails>>;
+  removeProjectPoster(projectId: string): Promise<IpcResult<{ removed: true }>>;
   deletedProjects(): Promise<IpcResult<GlobalTrashState>>;
   restoreProject(projectId: string): Promise<IpcResult<ProjectSummary>>;
   purgeProject(projectId: string): Promise<IpcResult<ProjectPurgeResult>>;

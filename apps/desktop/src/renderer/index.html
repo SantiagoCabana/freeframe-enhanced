@@ -29,7 +29,7 @@
                 <div class="update-badge" id="update-badge" role="status" hidden>
                     <span class="update-badge-dot" aria-hidden="true"></span>
                     <span class="update-badge-text" id="update-badge-text"></span>
-                    <button type="button" class="update-badge-open" id="update-badge-open">Abrir</button>
+                    <button type="button" class="update-badge-open" id="update-badge-open">Actualizar</button>
                 </div>
             </div>
             <div class="global-search" id="global-search">
@@ -85,16 +85,17 @@
                 <label class="conversion-profile-control" for="conversion-profile">
                     <span>Uso del equipo</span>
                     <select id="conversion-profile" aria-describedby="conversion-profile-help">
-                        <option value="turbo">Turbo · aprovecha la tarjeta de video</option>
+                        <option value="turbo3">Turbo · 3 a la vez</option>
+                        <option value="turbo">Turbo · 1 a la vez</option>
                         <option value="balanced">Equilibrado · 40%</option>
                     </select>
                 </label>
             </div>
             <p class="conversion-profile-help" id="conversion-profile-help">
-                Turbo usa la tarjeta de video cuando está disponible y hasta 60% del procesador
-                para alimentarla; es la opción más rápida. Equilibrado se limita al 40% del
-                procesador, para que puedas seguir trabajando mientras tanto. En ambos casos se
-                convierte un video a la vez.
+                Turbo · 3 a la vez convierte hasta tres videos al mismo tiempo: cada uno empieza
+                apenas lo agregas, sin esperar al anterior. Turbo · 1 a la vez usa toda la
+                potencia en un solo video. Equilibrado se limita al 40% del procesador, de uno en
+                uno, para que puedas seguir trabajando mientras tanto.
             </p>
 
             <div class="file-drop-area" id="file-btn">

@@ -168,7 +168,8 @@ button.btn-danger:hover:not(:disabled) {
 .prompt-dialog.is-wide { width: min(560px, 100%); }
 
 .folder-style-dialog,
-.location-picker-dialog {
+.location-picker-dialog,
+.project-settings-dialog {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -194,6 +195,86 @@ button.btn-danger:hover:not(:disabled) {
   padding: 18px;
   min-height: 0;
 }
+
+/* --- Configuracion del proyecto --------------------------------------- */
+
+.project-settings-dialog { width: min(480px, 100%); }
+
+.project-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.project-settings-loading { margin: 0; color: var(--text-muted); font-size: 0.82rem; }
+
+.project-settings-locked {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  background: var(--surface-2);
+  border-radius: var(--radius);
+}
+
+.project-settings-poster { display: flex; align-items: center; gap: 14px; }
+
+.project-settings-poster-frame {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 120px;
+  height: 68px;
+  overflow: hidden;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.project-settings-poster-frame img { width: 100%; height: 100%; object-fit: cover; }
+.project-settings-poster-empty { width: 26px; height: 26px; }
+
+.project-settings-poster-side { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.project-settings-label { font-size: 0.8rem; font-weight: 600; }
+.project-settings-hint { margin: 0; color: var(--text-muted); font-size: 0.72rem; }
+.project-settings-poster-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.project-settings-poster-actions [hidden] { display: none; }
+
+.project-settings-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.project-settings-toggle input { margin-top: 3px; }
+
+.project-settings-toggle span,
+.project-settings-danger > div { display: flex; flex-direction: column; gap: 2px; }
+
+.project-settings-toggle strong,
+.project-settings-danger strong { font-size: 0.8rem; }
+
+.project-settings-toggle small,
+.project-settings-danger small { color: var(--text-muted); font-size: 0.72rem; line-height: 1.35; }
+
+.project-settings-danger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--error) 35%, var(--border));
+  border-radius: var(--radius);
+}
+
+.project-settings-danger button { flex-shrink: 0; }
 
 .folder-style-preview {
   --folder-base: #78909c;

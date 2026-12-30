@@ -75,12 +75,18 @@ const windowsQosDouble = {
   requestHighQosForSelf: () => false
 };
 
+// El perfil decide cuántos archivos van a la vez. Las pruebas de orden usan
+// uno (Turbo 1 a la vez / Equilibrado); al final se prueba con tres.
+const profile = { limit: 1 };
+const resourceProfileDouble = { concurrencyLimit: () => profile.limit };
+
 const servicePath = require.resolve('../dist/main/features/convert/convert.service');
 const originalLoad = Module._load;
 Module._load = function patched(request, parent, isMain) {
   if (request === 'electron') return electronDouble;
   if (request === './convert.service') return convertServiceDouble;
   if (request === './windows-qos') return windowsQosDouble;
+  if (request === './encoding/resource-profile') return resourceProfileDouble;
   return originalLoad.call(this, request, parent, isMain);
 };
 require.cache[servicePath] = { id: servicePath, filename: servicePath, loaded: true, exports: convertServiceDouble };
@@ -220,6 +226,25 @@ const lastState = () => sent[sent.length - 1].payload.state;
   const dirty = await freshBatch(['/a.mp4', '/a.mp4', '', '/b.mp4']);
   check('se descartan repetidos y vacios', dirty.total === 2);
   await drain();
+
+  // --- Turbo (3 a la vez): cada archivo empieza apenas hay lugar ----------
+
+  profile.limit = 3;
+  const parallel = await freshBatch(['/p1.mp4', '/p2.mp4', '/p3.mp4', '/p4.mp4']);
+  check('con Turbo (3 a la vez) arrancan tres de inmediato',
+    conversions.length === 3 && parallel.files.slice(0, 3).every((item) => item.status === 'converting'));
+  check('el cuarto espera su lugar', parallel.files[3].status === 'pending');
+  conversions[1].resolve({ success: true, outputDir: '/out' });
+  await tick();
+  await tick();
+  check('al terminar uno, el cuarto empieza sin esperar a los otros',
+    conversions.length === 4 && conversions[3].file === '/p4.mp4' && !conversions[0].settled);
+  check('nunca hay más de tres a la vez',
+    lastState().files.filter((item) => item.status === 'converting').length === 3);
+  check('el estado señala el primero en curso', lastState().current === '/p1.mp4');
+  await drain();
+  check('el lote en paralelo termina completo', batch.state().completed === 4 && !batch.isRunning());
+  profile.limit = 1;
 
   // --- El sistema no se duerme mientras hay trabajo ---------------------
 

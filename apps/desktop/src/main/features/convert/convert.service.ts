@@ -521,7 +521,17 @@ async function runConversion(inputFile: string, sender: WebContents | null = nul
     }
 }
 
+/**
+ * Cuántas conversiones pueden correr a la vez con el perfil actual. Lo usan
+ * las colas para arrancar cada video apenas hay lugar; el portero aplica el
+ * mismo tope por si dos colas piden a la vez.
+ */
+function conversionLimit(): number {
+  return conversionGate.maxActive();
+}
+
 module.exports = {
+  conversionLimit,
   sendJobSnapshot,
   convertFile,
   isUsableFile,

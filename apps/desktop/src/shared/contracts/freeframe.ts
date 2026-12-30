@@ -11,6 +11,25 @@ export interface ProjectSummary {
   deleted_at?: string | null;
 }
 
+/** Datos que muestra «Configuración del proyecto». */
+export interface ProjectDetails {
+  id: string;
+  name: string;
+  description: string | null;
+  isPublic: boolean;
+  posterUrl: string | null;
+  role: string | null;
+  assetCount: number;
+  storageBytes: number;
+  memberCount: number;
+}
+
+export interface ProjectChanges {
+  name?: string;
+  description?: string | null;
+  isPublic?: boolean;
+}
+
 export interface FolderSummary {
   id: string;
   name: string;

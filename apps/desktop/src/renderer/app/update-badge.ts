@@ -19,10 +19,11 @@ export function init(): void {
     const available = status && status.available ? status.available : null;
     badge.hidden = !status || !available;
     if (!status || !available) return;
-    text.textContent = `Actualización disponible ${available}`;
+    text.textContent = `v${available}`;
+    badge.setAttribute('aria-label', `Actualización disponible: versión ${available}`);
     badge.title = status.notes
       ? `${status.notes} (tienes la ${status.current})`
-      : `Tienes la ${status.current}. Pulsa Abrir para descargar la ${available}.`;
+      : `Tienes la ${status.current}. Pulsa Actualizar para descargar la ${available}.`;
   };
 
   open.onclick = async (): Promise<void> => {

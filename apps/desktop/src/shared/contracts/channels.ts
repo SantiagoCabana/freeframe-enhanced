@@ -6,7 +6,7 @@
 import type { ActivityEntry, ActivityEntryInput } from './activity.js';
 import type { IpcResult, VideoId } from './common.js';
 import type { ConversionBatchEvent, ConversionBatchState, ConversionJobSnapshot, ConversionProbe, ConversionProgress, ConversionWaiting, ConvertResult } from './convert.js';
-import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameServer, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectSummary, RecentVideoSummary, ServerConfigResult, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
+import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameServer, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectChanges, ProjectDetails, ProjectSummary, RecentVideoSummary, ServerConfigResult, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
 import type { PublicationJobInput, PublicationJobSnapshot } from './publication.js';
 import type { AssetPurgeResult, FolderPurgeResult, ProjectPurgeResult } from './purge.js';
 import type { ShareOptions, ShareSummary, ShareTargetType } from './shares.js';
@@ -58,6 +58,10 @@ export interface InvokeChannelMap {
   'ff:projects': { args: []; result: IpcResult<ProjectSummary[]> };
   'ff:createProject': { args: [{ name: string; projectType?: string }]; result: IpcResult<ProjectSummary> };
   'ff:deleteProject': { args: [string]; result: IpcResult<{ deleted: true }> };
+  'ff:project': { args: [string]; result: IpcResult<ProjectDetails> };
+  'ff:updateProject': { args: [{ projectId: string; changes: ProjectChanges }]; result: IpcResult<ProjectDetails> };
+  'ff:uploadProjectPoster': { args: [{ projectId: string; filePath: string }]; result: IpcResult<ProjectDetails> };
+  'ff:removeProjectPoster': { args: [string]; result: IpcResult<{ removed: true }> };
   'ff:deletedProjects': { args: []; result: IpcResult<GlobalTrashState> };
   'ff:restoreProject': { args: [string]; result: IpcResult<ProjectSummary> };
   'ff:purgeProject': { args: [string]; result: IpcResult<ProjectPurgeResult> };

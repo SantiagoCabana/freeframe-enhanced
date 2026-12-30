@@ -122,7 +122,7 @@ function buildHlsArgs({ inputFile, outputDir, info, ladder, backend }: HlsOption
   useCopy: boolean;
   backendId: string;
   backendLabel: string;
-  resourceProfile: 'balanced' | 'turbo';
+  resourceProfile: 'turbo3' | 'turbo' | 'balanced';
   cpuBudget: number;
   accelerated: boolean;
   hardwareScaling: boolean;
@@ -222,9 +222,12 @@ function buildHlsArgs({ inputFile, outputDir, info, ladder, backend }: HlsOption
     path.join(outputDir, '%v', PLAYLIST_NAME)
   );
 
+  const threads = `${resourcePlan.cpuBudget}/${resourcePlan.logicalCpus} hilos`;
   const profileLabel = resourcePlan.profile === 'balanced'
-    ? `Equilibrado · ${resourcePlan.cpuBudget}/${resourcePlan.logicalCpus} hilos`
-    : (accelerated ? `Turbo · ${resourcePlan.cpuBudget}/${resourcePlan.logicalCpus} hilos` : 'Turbo');
+    ? `Equilibrado · ${threads}`
+    : resourcePlan.profile === 'turbo3'
+      ? `Turbo (3 a la vez) · ${threads}`
+      : (accelerated ? `Turbo (1 a la vez) · ${threads}` : 'Turbo (1 a la vez)');
   const engineLabel = pipeline ? `${encoder.label} (cadena completa)` : encoder.label;
   return {
     args,
