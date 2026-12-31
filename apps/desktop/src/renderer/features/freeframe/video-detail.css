@@ -269,7 +269,10 @@
 @media (max-width: 760px) {
   .view-control-caption, .view-control > span:not(.view-control-value) { display: none; }
   .library-view-controls { margin-left: 6px; }
-  .browser-bar { grid-template-columns: minmax(0, 1fr) auto; }
+  .browser-bar,
+  .browser-bar.is-root { grid-template-columns: minmax(0, 1fr) auto; }
+  .browser-bar.is-root { grid-template-areas: "location actions" "controls controls"; row-gap: 6px; }
+  .browser-bar.is-root .library-view-controls { margin-left: -4px; }
   .browser-actions { overflow-x: auto; }
   .detail-edit-field,
   .video-detail-row { grid-template-columns: 1fr; gap: 6px; }

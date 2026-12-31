@@ -310,15 +310,15 @@
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+  grid-area: controls;
+  justify-self: start;
   margin-left: 14px;
   min-width: 0;
 }
 .library-view-controls[hidden] { display: none; }
-.library-view-controls.is-counts-only .view-control,
-.library-view-controls.is-counts-only .view-control-divider { display: none; }
 
 .library-counts {
-  margin-right: 8px;
+  align-self: center;
   color: var(--text-soft);
   font-size: 0.74rem;
   font-weight: 600;
@@ -503,10 +503,26 @@
 .browser-bar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "location actions";
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
 }
+/* Mi biblioteca: titulo, apariencia y orden, y acciones en una sola linea. */
+.browser-bar.is-root {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "location controls actions";
+}
+/* Dentro de un proyecto las migas usan todo el ancho y los controles de
+   vista bajan a una segunda linea, alineados con ellas. */
+.browser-bar.is-two-rows {
+  grid-template-areas:
+    "location actions"
+    "controls controls";
+  row-gap: 6px;
+}
+.browser-bar.is-two-rows .library-view-controls { margin-left: -4px; }
+.browser-location { grid-area: location; }
 
 .browser-location {
   display: flex;
@@ -533,7 +549,7 @@
 }
 .browser-bar .view-heading { min-width: 0; }
 .browser-bar .view-heading[hidden] { display: none; }
-.browser-bar .browser-actions { grid-column: 2; }
+.browser-bar .browser-actions { grid-area: actions; }
 
 .breadcrumbs {
   display: flex;
@@ -613,6 +629,7 @@
 
 .browser-actions {
   display: flex;
+  align-items: center;
   gap: 11px;
   flex-shrink: 0;
 }
@@ -1092,6 +1109,15 @@
 .recent-cover-fallback { font-size: 1.5rem; opacity: .6; }
 .recent-name, .recent-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 7px 10px 0; }
 .recent-name { font-weight: 600; }
+/* Tarjetas provisionales: mismo tamano que las reales para que la seccion no
+   cambie de alto al llegar los videos. */
+.recent-skeleton { pointer-events: none; }
+.recent-skeleton .recent-card { cursor: default; }
+.recent-skeleton .recent-card:hover { transform: none; border-color: var(--border); }
+.recent-skeleton-cover { display: block; aspect-ratio: 16 / 9; }
+.recent-skeleton-line { margin: 9px 10px 2px; }
+.recent-skeleton .skeleton-title { height: 0.85rem; }
+.recent-skeleton .skeleton-meta { height: 0.7rem; }
 .recent-meta { color: var(--text-soft); font-size: .78rem; }
 .browser-grid.is-list > .recent-section, .browser-grid.is-list > .recent-projects-heading { flex: 0 0 auto; }
 

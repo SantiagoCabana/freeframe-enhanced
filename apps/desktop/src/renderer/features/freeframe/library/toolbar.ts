@@ -21,7 +21,7 @@ import {
   type ViewMode,
   type ViewSort
 } from '../uploads-model.js';
-import { appearanceBtn, gridNode, sortBtn, viewControlsNode } from './dom-refs.js';
+import { appearanceBtn, barNode, gridNode, sortBtn, viewControlsNode } from './dom-refs.js';
 import { isFavorite, saveViewPrefs } from './preferences.js';
 import { view, viewPrefs } from './state.js';
 import { renderCurrentListing } from './views.js';
@@ -216,8 +216,11 @@ export function syncToolbarControls(): void {
   const layout = currentLayout();
   // En la papelera no hay nada que ordenar y en un video no hay lista.
   const listing = view === 'root' || view === 'folder';
-  viewControlsNode.classList.toggle('is-counts-only', !listing);
-  viewControlsNode.hidden = view === 'asset';
+  viewControlsNode.hidden = !listing;
+  // En la raiz todo cabe en una linea; dentro de un proyecto las migas
+  // necesitan el ancho y los controles bajan a una segunda linea.
+  barNode.classList.toggle('is-root', view === 'root');
+  barNode.classList.toggle('is-two-rows', view === 'folder');
   if (!listing) closeAppearance();
 
   appearanceBtn.replaceChildren(icon('sliders'), el('span', null, 'Apariencia'));

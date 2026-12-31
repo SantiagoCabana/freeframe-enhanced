@@ -424,8 +424,18 @@ assert(!html.includes('id="remote-upload"') && !html.includes('id="remote-toolba
   && remoteView.includes("{ label: 'Subir', run: uploadHere }"),
   'subir queda en arrastrar y soltar y en el menú contextual, sin botón ni segunda fila');
 assert(html.indexOf('id="remote-breadcrumbs"') < html.indexOf('id="remote-view-controls"')
-  && html.indexOf('id="remote-view-controls"') < html.indexOf('class="browser-actions"'),
-  'apariencia y orden comparten la línea del título, antes de las acciones');
+  && html.indexOf('id="remote-view-controls"') < html.indexOf('class="browser-actions"')
+  && html.indexOf('class="browser-actions"') < html.indexOf('id="remote-summary"')
+  && html.indexOf('id="remote-summary"') < html.indexOf('id="remote-new-folder"'),
+  'el contador acompaña a las acciones y apariencia y orden quedan fuera de las migas');
+assert(remoteView.includes("barNode.classList.toggle('is-root', view === 'root')")
+  && remoteView.includes("barNode.classList.toggle('is-two-rows', view === 'folder')")
+  && /\.browser-bar\.is-root\s*\{[^}]*"location controls actions"/.test(css)
+  && /\.browser-bar\.is-two-rows\s*\{[^}]*"location actions"\s*"controls controls"/.test(css),
+  'Mi biblioteca usa una sola línea y dentro de un proyecto los controles bajan bajo las migas');
+assert(remoteView.includes("'recent-item recent-skeleton'") && remoteView.includes('SKELETON_CARDS')
+  && !remoteView.includes('Cargando videos recientes'),
+  'Recientes muestra tarjetas provisionales en vez de un texto de carga');
 assert(remoteView.includes("'Mis proyectos'") && remoteView.includes("'count-badge'")
   && !remoteView.includes('report(`${projects.length}')
   && !remoteView.includes("report('Cargando…')"),

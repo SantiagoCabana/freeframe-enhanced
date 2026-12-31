@@ -14,6 +14,7 @@ import { account, view } from './state.js';
 
 const PAGE_SIZE = 20;
 const MAX_ITEMS = 500;
+const SKELETON_CARDS = 6;
 
 let active: { reload: () => void; update: () => void } | null = null;
 
@@ -45,8 +46,11 @@ export function createRecentSection(): { section: HTMLElement; start: () => void
   next.setAttribute('aria-label', 'Avanzar en videos recientes');
   controls.append(previous, next);
   heading.appendChild(controls);
-  const message = el('p', 'recent-message', 'Cargando videos recientes…');
+  // Solo se usa para avisar de una lista vacia o de un error: mientras carga
+  // se muestran tarjetas provisionales y la seccion no cambia de alto.
+  const message = el('p', 'recent-message');
   message.setAttribute('aria-live', 'polite');
+  message.hidden = true;
   const strip = el('div', 'recent-strip');
   strip.tabIndex = 0;
   strip.setAttribute('role', 'list');
@@ -109,10 +113,26 @@ export function createRecentSection(): { section: HTMLElement; start: () => void
     return wrapper;
   };
 
+  const skeletonCard = (): HTMLElement => {
+    const wrapper = el('div', 'recent-item recent-skeleton');
+    wrapper.setAttribute('aria-hidden', 'true');
+    const card = el('div', 'recent-card');
+    card.append(
+      el('div', 'skeleton-cover recent-skeleton-cover'),
+      el('span', 'skeleton-line skeleton-title recent-skeleton-line'),
+      el('span', 'skeleton-line skeleton-meta recent-skeleton-line'),
+      el('span', 'skeleton-line skeleton-meta recent-skeleton-line'));
+    wrapper.appendChild(card);
+    return wrapper;
+  };
+
   const loadPage = async (): Promise<void> => {
     if (loading || !hasMore) return;
     const requestRevision = revision;
     loading = true;
+    const skeletons = Array.from({ length: SKELETON_CARDS }, skeletonCard);
+    strip.append(...skeletons);
+    strip.setAttribute('aria-busy', 'true');
     update();
     try {
       const response = await window.api.freeframe.recentVideos(offset, PAGE_SIZE);
@@ -142,7 +162,9 @@ export function createRecentSection(): { section: HTMLElement; start: () => void
         hasMore = false;
       }
     } finally {
+      for (const skeleton of skeletons) skeleton.remove();
       if (revision === requestRevision) {
+        strip.removeAttribute('aria-busy');
         loading = false;
         update();
       }
@@ -157,8 +179,8 @@ export function createRecentSection(): { section: HTMLElement; start: () => void
     loading = false;
     seen.clear();
     strip.replaceChildren();
-    message.textContent = 'Cargando videos recientes…';
-    message.hidden = false;
+    message.textContent = '';
+    message.hidden = true;
     void loadPage();
   };
 
