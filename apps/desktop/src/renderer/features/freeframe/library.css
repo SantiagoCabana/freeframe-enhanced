@@ -131,6 +131,46 @@
   padding-right: 2px;
 }
 
+.library-storage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin: 0 -10px -12px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border);
+}
+.library-storage[hidden] { display: none; }
+.library-storage-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: 0.72rem;
+}
+.library-storage-label { color: var(--text-soft); font-weight: 600; white-space: nowrap; }
+.library-storage-value { color: var(--text); font-weight: 700; white-space: nowrap; margin-left: auto; }
+.library-storage-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.library-storage-bar[hidden] { display: none; }
+.library-storage-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 200ms ease;
+}
+.library-storage.is-warn .library-storage-fill { background: #f59e0b; }
+.library-storage.is-critical .library-storage-fill { background: var(--error); }
+.library-storage.is-critical .library-storage-value { color: var(--error); }
+
 .library-tree::-webkit-scrollbar { width: 8px; }
 .library-tree::-webkit-scrollbar-thumb {
   background-color: var(--border-strong);
@@ -687,7 +727,43 @@
 .browser-grid.titles-2:not(.is-list) .entry-name { -webkit-line-clamp: 2; }
 .browser-grid.titles-3:not(.is-list) .entry-name { -webkit-line-clamp: 3; }
 
-.browser-grid.hide-info:not(.is-list) .entry:not(.entry-skeleton) .entry-info { display: none; }
+/* Sin informacion: solo queda el nombre, encima de la portada como en la web.
+   La tarjeta mide lo mismo que la imagen y el menu aparece al pasar el mouse. */
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:not(.entry-skeleton) .entry-info {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  align-items: flex-end;
+  padding: 22px 6px 8px 11px;
+  pointer-events: none;
+}
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:not(.entry-skeleton) .entry-info > * { pointer-events: auto; }
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:not(.entry-skeleton) .entry-meta { display: none; }
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:not(.entry-skeleton) .entry-glyph { margin-bottom: 26px; }
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:has(.entry-cover img) .entry-info {
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.32) 60%, transparent);
+}
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:has(.entry-cover img) .entry-name {
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:has(.entry-cover img) .entry-menu-btn { color: #fff; }
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:has(.entry-cover img) .entry-menu-btn:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+}
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry .entry-menu-btn {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:hover .entry-menu-btn,
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:focus-within .entry-menu-btn,
+.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry .entry-menu-btn[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) {
+  .browser-grid.hide-info:not(.is-list):not(.is-trash) .entry .entry-menu-btn { opacity: 1; }
+}
 
 .browser-grid.is-empty {
   grid-template-columns: 1fr;

@@ -448,6 +448,19 @@ assert(/\.browser-grid\.size-small:not\(\.is-list\)\s*\{\s*grid-template-columns
   && css.includes('.browser-grid.titles-3:not(.is-list) .entry-name { -webkit-line-clamp: 3; }')
   && css.includes('.browser-grid.hide-info:not(.is-list)'),
   'Apariencia ofrece tamaños S/M/L, títulos de hasta 3 líneas y ocultar la información');
+assert(css.includes('.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:not(.entry-skeleton) .entry-info {\n  position: absolute;')
+  && css.includes('.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:not(.entry-skeleton) .entry-meta { display: none; }')
+  && css.includes('.browser-grid.hide-info:not(.is-list):not(.is-trash) .entry:hover .entry-menu-btn'),
+  'sin información el nombre queda sobre la portada y el menú solo aparece al pasar el mouse');
+assert(remoteView.includes('function projectMeta(project: ProjectSummary)')
+  && remoteView.includes('meta: projectMeta(project)'),
+  'las tarjetas de proyecto muestran videos y tamaño como en la web');
+const sidebarHtml = html.slice(html.indexOf('id="remote-sidebar"'), html.indexOf('id="remote-main"'));
+assert(sidebarHtml.includes('id="remote-storage"') && sidebarHtml.indexOf('id="remote-tree"') < sidebarHtml.indexOf('id="remote-storage"'),
+  'el uso de almacenamiento vive al pie de la barra lateral y se oculta con ella');
+assert(remoteView.includes('void refreshStorage();') && remoteView.includes('resetStorage();')
+  && remoteView.includes('void refreshStorage({ force: true });'),
+  'el uso se lee al abrir la biblioteca, al actualizar y tras subir, y se oculta al cerrar sesión');
 assert(/\.theme-options\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2,/.test(css)
   && /\.account-menu\s*\{\s*width:\s*218px;/.test(css),
   'el selector Claro/Oscuro no reserva una tercera opción ni ensancha el menú');

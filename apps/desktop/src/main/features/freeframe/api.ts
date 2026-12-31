@@ -407,9 +407,19 @@ async function listProjects() {
       id: requiredString(row.id, 'project.id'),
       name: requiredString(row.name, 'project.name'),
       role: typeof row.role === 'string' ? row.role : null,
-      assetCount: typeof row.asset_count === 'number' ? row.asset_count : 0
+      assetCount: typeof row.asset_count === 'number' ? row.asset_count : 0,
+      storageBytes: optionalNumber(row.storage_bytes) ?? 0
     };
   });
+}
+
+/** Espacio que ocupa toda la instancia y su limite (0 = sin limite). */
+async function storageUsage() {
+  const row = record(await authed('/instance/settings'), 'almacenamiento');
+  return {
+    usedBytes: Math.max(0, optionalNumber(row.storage_used_bytes) ?? 0),
+    limitBytes: Math.max(0, optionalNumber(row.storage_limit_bytes) ?? 0)
+  };
 }
 
 function createProject(name: string, projectType = 'team') {
@@ -995,6 +1005,7 @@ module.exports = {
   authed,
   me,
   listProjects,
+  storageUsage,
   createProject,
   deleteProject,
   getProject,

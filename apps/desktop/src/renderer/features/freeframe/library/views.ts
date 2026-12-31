@@ -4,6 +4,7 @@
 
 import type { ProjectSummary } from '../../../../shared/contracts/index.js';
 import { clear, el, emptyState } from '../../../core/dom.js';
+import { formatSize } from '../../../core/format.js';
 import { assetActions, folderActions, projectActions } from './actions.js';
 import { cachedRead, folderCacheKey, itemCountHints, pendingReads, viewCache } from './cache.js';
 import { coverIdentity, stableCover } from './covers.js';
@@ -18,6 +19,13 @@ import { currentFolderId, currentListing, loadGeneration, pendingScrollTop, pend
 import { applyGridLayout, currentLayout, sortEntries } from './toolbar.js';
 import { renderTrashView } from './trash.js';
 import type { FolderViewData, TrashData } from './types.js';
+
+/** "12 videos · 3.40 GB", como las tarjetas de proyecto de la web. */
+function projectMeta(project: ProjectSummary): string {
+  const videos = `${project.assetCount || 0} videos`;
+  const size = formatSize(project.storageBytes);
+  return size ? `${videos} · ${size}` : videos;
+}
 
 // -------------------------------------------------------------------------
 // Vistas
@@ -166,7 +174,7 @@ function renderProjectsView(data: ProjectSummary[]): void {
       folder: true,
       folderId: project.id,
       name: project.name || project.id,
-      meta: `${project.assetCount || 0} videos`,
+      meta: projectMeta(project),
       onOpen: () => enterProject(project),
       dropTarget: {
         projectId: project.id,

@@ -23,6 +23,10 @@ export const refreshBtn = byId<HTMLButtonElement>('remote-refresh');
 export const sidebarNode = byId<HTMLElement>('remote-sidebar');
 const brandZone = byId<HTMLElement>('app-brand-zone');
 export const treeNode = byId<HTMLElement>('remote-tree');
+export const storageNode = byId<HTMLElement>('remote-storage');
+export const storageValue = byId<HTMLElement>('remote-storage-value');
+export const storageBar = byId<HTMLElement>('remote-storage-bar');
+export const storageFill = byId<HTMLElement>('remote-storage-fill');
 export const sidebarToggleBtn = byId<HTMLButtonElement>('remote-sidebar-toggle');
 
 export const viewControlsNode = byId<HTMLElement>('remote-view-controls');

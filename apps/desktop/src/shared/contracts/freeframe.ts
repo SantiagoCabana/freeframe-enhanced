@@ -11,6 +11,12 @@ export interface ProjectSummary {
   deleted_at?: string | null;
 }
 
+/** Espacio usado por toda la instancia. `limitBytes` 0 = sin limite. */
+export interface StorageUsage {
+  usedBytes: number;
+  limitBytes: number;
+}
+
 /** Datos que muestra «Configuración del proyecto». */
 export interface ProjectDetails {
   id: string;

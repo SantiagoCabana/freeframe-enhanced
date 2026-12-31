@@ -6,7 +6,7 @@
 import type { ActivityEntry, ActivityEntryInput } from './activity.js';
 import type { IpcResult, VideoId } from './common.js';
 import type { ConversionBatchEvent, ConversionBatchState, ConversionJobSnapshot, ConversionProbe, ConversionProgress, ConversionWaiting, ConvertResult } from './convert.js';
-import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameServer, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectChanges, ProjectDetails, ProjectSummary, RecentVideoSummary, ServerConfigResult, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
+import type { AssetSearchResult, AssetStreamResult, AssetSummary, AssetVersionSummary, FolderSummary, FreeFrameServer, FreeFrameSession, FreeFrameStatus, GlobalTrashState, LoginCredentials, LoginResult, ProjectChanges, ProjectDetails, ProjectSummary, RecentVideoSummary, ServerConfigResult, StorageUsage, ThumbnailHistoryItem, ThumbnailUploadResult } from './freeframe.js';
 import type { PublicationJobInput, PublicationJobSnapshot } from './publication.js';
 import type { AssetPurgeResult, FolderPurgeResult, ProjectPurgeResult } from './purge.js';
 import type { ShareOptions, ShareSummary, ShareTargetType } from './shares.js';
@@ -56,6 +56,7 @@ export interface InvokeChannelMap {
   'ff:server': { args: []; result: IpcResult<FreeFrameServer | null> };
   'ff:configureServer': { args: [string]; result: IpcResult<ServerConfigResult> };
   'ff:projects': { args: []; result: IpcResult<ProjectSummary[]> };
+  'ff:storageUsage': { args: []; result: IpcResult<StorageUsage> };
   'ff:createProject': { args: [{ name: string; projectType?: string }]; result: IpcResult<ProjectSummary> };
   'ff:deleteProject': { args: [string]; result: IpcResult<{ deleted: true }> };
   'ff:project': { args: [string]; result: IpcResult<ProjectDetails> };

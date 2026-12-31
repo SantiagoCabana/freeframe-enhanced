@@ -16,6 +16,7 @@ import { restoreNavigation } from './navigation-store.js';
 import { loadPreferences } from './preferences.js';
 import { applySidebarVisibility, renderSidebarControls, renderTree } from './sidebar-tree.js';
 import { account, accountCheckedAt, bumpLoadGeneration, currentAsset, currentFolderId, disposePlayer, loadGeneration, navigationRestored, projectId, projects, setAccount, setAccountCheckedAt, setCurrentListing, setDisposePlayer, setNavigationRestored, setProjects, setServer, view } from './state.js';
+import { refreshStorage, resetStorage } from './storage-usage.js';
 import { syncToolbarControls } from './toolbar.js';
 import { setWebBaseUrl } from './urls.js';
 import { loadTrashView } from './trash.js';
@@ -38,6 +39,7 @@ export async function load({ force = false }: { force?: boolean } = {}): Promise
     showGrid();
     report('');
     setCounts(null);
+    resetStorage();
     showLoginScreen(true);
     return;
   }
@@ -76,6 +78,7 @@ export async function load({ force = false }: { force?: boolean } = {}): Promise
       if (response && response.ok) setProjects(response.data || []);
     }
     renderTree();
+    void refreshStorage();
 
     if (view === 'trash') await loadTrashView(generation, force);
     else if (view === 'asset' && currentAsset) await loadAssetView(generation);

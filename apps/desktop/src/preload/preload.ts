@@ -250,6 +250,7 @@ const desktopApi: DesktopApi = {
     server: () => ipcRenderer.invoke('ff:server'),
     configureServer: (address) => ipcRenderer.invoke('ff:configureServer', address),
     projects: () => ipcRenderer.invoke('ff:projects'),
+    storageUsage: () => ipcRenderer.invoke('ff:storageUsage'),
     createProject: (name, projectType) => ipcRenderer.invoke('ff:createProject', { name, projectType }),
     deleteProject: (projectId) => ipcRenderer.invoke('ff:deleteProject', projectId),
     project: (projectId) => ipcRenderer.invoke('ff:project', projectId),

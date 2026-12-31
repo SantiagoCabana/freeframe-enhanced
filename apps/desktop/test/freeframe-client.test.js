@@ -136,10 +136,23 @@ async function run() {
     return response(200, [{ id: 'p1', name: 'Proyecto' }]);
   };
   assert.deepStrictEqual(await api.listProjects(), [
-    { id: 'p1', name: 'Proyecto', role: null, assetCount: 0 }
+    { id: 'p1', name: 'Proyecto', role: null, assetCount: 0, storageBytes: 0 }
   ]);
   assert.strictEqual(currentSession.accessToken, 'renewed', 'renueva el token una sola vez');
   assert.strictEqual(calls, 3, 'reintenta la petición original después de renovar');
+
+  global.fetch = async () => response(200, [{ id: 'p2', name: 'Con peso', asset_count: 3, storage_bytes: 2048 }]);
+  assert.deepStrictEqual(await api.listProjects(), [
+    { id: 'p2', name: 'Con peso', role: null, assetCount: 3, storageBytes: 2048 }
+  ], 'conserva el tamaño del proyecto para mostrarlo junto a sus videos');
+
+  global.fetch = async (url) => {
+    assert(String(url).endsWith('/instance/settings'), 'lee el uso desde la configuración de la instancia');
+    return response(200, { storage_used_bytes: 5000, storage_limit_bytes: 0 });
+  };
+  assert.deepStrictEqual(await api.storageUsage(), { usedBytes: 5000, limitBytes: 0 });
+  global.fetch = async () => response(200, { storage_used_bytes: -1 });
+  assert.deepStrictEqual(await api.storageUsage(), { usedBytes: 0, limitBytes: 0 }, 'sin datos útiles no inventa uso');
 
   global.fetch = async (url) => {
     assert(String(url).endsWith('/assets/asset-1/stream'));

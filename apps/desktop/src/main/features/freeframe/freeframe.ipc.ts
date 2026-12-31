@@ -38,6 +38,7 @@ function register(): void {
   ipcMain.handle('ff:downloadCancelAll', () => guard(async () => downloads.cancelAll()));
 
   ipcMain.handle('ff:projects', () => guard(async () => api.listProjects(), null, 'API de FreeFrame'));
+  ipcMain.handle('ff:storageUsage', () => guard(async () => api.storageUsage()));
   ipcMain.handle('ff:createProject', (_event: IpcMainInvokeEvent, { name, projectType }: { name: string; projectType?: string }) =>
     guard(async () => api.createProject(name, projectType || 'team')));
   ipcMain.handle('ff:deleteProject', (_event: IpcMainInvokeEvent, projectId: string) => guard(async () => {

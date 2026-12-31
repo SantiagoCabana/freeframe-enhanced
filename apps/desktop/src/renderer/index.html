@@ -171,6 +171,16 @@
                                 title="Crear proyecto" aria-label="Crear proyecto"></button>
                     </div>
                     <nav class="library-tree" id="remote-tree" aria-label="Proyectos y carpetas"></nav>
+                    <div class="library-storage" id="remote-storage" hidden>
+                        <div class="library-storage-row">
+                            <span class="library-storage-label">Almacenamiento usado</span>
+                            <span class="library-storage-value" id="remote-storage-value"></span>
+                        </div>
+                        <div class="library-storage-bar" id="remote-storage-bar" role="progressbar"
+                             aria-label="Almacenamiento usado" aria-valuemin="0" aria-valuemax="100" hidden>
+                            <span class="library-storage-fill" id="remote-storage-fill"></span>
+                        </div>
+                    </div>
                 </aside>
 
                 <div class="library-main" id="remote-main">

@@ -14,6 +14,7 @@ import { closeAccountMenu, configureServer, doLogin } from './account.js';
 import { createFolderAt, favoriteAction, report, reportError, trashCurrentFolder } from './actions.js';
 import { expanded, invalidateContent, invalidateProjectContent } from './cache.js';
 import { refreshRecent } from './recent.js';
+import { refreshStorage } from './storage-usage.js';
 import { accountMenu, accountTrigger, appearanceBtn, folderMenuBtn, gridNode, loginForm, newFolderBtn, newProjectBtn, panelNode, refreshBtn, sidebarNewProjectBtn, sidebarNode, sidebarToggleBtn, sortBtn } from './dom-refs.js';
 import { load } from './lifecycle.js';
 import { enterProject, goRoot } from './navigate.js';
@@ -50,6 +51,7 @@ async function refreshCurrentView(): Promise<void> {
   renderTree();
   await load({ force: true });
   refreshRecent();
+  void refreshStorage({ force: true });
 }
 refreshBtn.addEventListener('click', refreshCurrentView);
 
@@ -179,7 +181,10 @@ onPublicationQueue((jobs) => {
     refreshCurrentProject = true;
   }
   // Una version nueva lista sube su video al principio de Recientes.
-  if (finishedAny) refreshRecent();
+  if (finishedAny) {
+    refreshRecent();
+    void refreshStorage({ force: true });
+  }
   if (!refreshCurrentProject) return;
   invalidateProjectContent(projectId);
   void reloadProjectTree(projectId);
